@@ -30,6 +30,7 @@ const { issueEmailCode } = await import("../server/auth-challenge.mts");
 const { emailIdentifier, ipIdentifier, matchesCode, isExpired } = await import("../server/auth.mts");
 const { verifyEmailCode } = await import("../server/auth-verification.mts");
 const { digestSessionToken } = await import("../server/auth.mts");
+const { validateSession, logoutSession } = await import("../server/auth-session.mts");
 hooks.deregister();
 
 const request = "REQUEST_CODE";
@@ -434,4 +435,116 @@ test("concurrent wrong guesses stop at five without losing verification charges"
   assert.ok(row.codeDigest === null);
   assert.deepEqual(await f.counts(verify), { EMAIL: 8, IP: 8 });
   assert.equal(await f.user(), null);
+});
+
+const minute = 60_000;
+const idle = 30 * minute;
+const absolute = 8 * 60 * minute;
+
+async function sessionFixture(t) {
+  const f = await verificationFixture(t);
+  const result = await verifyEmailCode(db, await f.begin());
+  assert.equal(result.status, "verified");
+  const { token } = result;
+  const where = { tokenDigest: digestSessionToken(token) };
+  const identity = { userId: (await f.user()).id };
+
+  return {
+    ...f,
+    token,
+    identity,
+    validate: () => validateSession(db, token),
+    logout: () => logoutSession(db, token),
+    async checkActivity(offset) {
+      const row = await db.session.findUniqueOrThrow({ where });
+      assert.equal(row.issuedAt.getTime(), start);
+      assert.equal(row.lastActiveAt.getTime(), start + offset);
+    },
+  };
+}
+
+test("valid sessions return only user ID and refresh activity without moving backwards", async t => {
+  const f = await sessionFixture(t);
+  f.at(idle - 1);
+  assert.deepEqual(await f.validate(), f.identity);
+  await f.checkActivity(idle - 1);
+
+  f.at(minute);
+  assert.deepEqual(await f.validate(), f.identity);
+  await f.checkActivity(idle - 1);
+
+  f.at(idle + minute);
+  assert.deepEqual(await f.validate(), f.identity);
+  await f.checkActivity(idle + minute);
+});
+
+test("missing, malformed and unknown tokens cannot refresh or log out a session", async t => {
+  const f = await sessionFixture(t);
+  f.at(minute);
+  const unknown = randomBytes(32).toString("base64url");
+  const malformed = [
+    undefined, null, false, {}, "", f.token.slice(1), f.token + "=", " " + f.token,
+    "!".repeat(43), "A".repeat(42) + "B",
+  ];
+  for (const token of [...malformed, unknown]) {
+    assert.equal(await validateSession(db, token), null);
+    await logoutSession(db, token);
+  }
+  await f.checkActivity(0);
+  assert.deepEqual(await f.validate(), f.identity);
+});
+
+test("idle expiry is inclusive from the latest activity and leaves the row unchanged", async t => {
+  const f = await sessionFixture(t);
+  f.at(minute);
+  assert.deepEqual(await f.validate(), f.identity);
+  f.at(minute + idle);
+  assert.equal(await f.validate(), null);
+  f.at(minute + idle + 1);
+  assert.equal(await f.validate(), null);
+  await f.checkActivity(minute);
+});
+
+test("regular activity cannot extend the exact eight-hour deadline", async t => {
+  const f = await sessionFixture(t);
+  for (let elapsed = 20 * minute; elapsed < absolute; elapsed += 20 * minute) {
+    f.at(elapsed);
+    assert.deepEqual(await f.validate(), f.identity);
+  }
+  f.at(absolute - 1);
+  assert.deepEqual(await f.validate(), f.identity);
+  f.at(absolute);
+  assert.equal(await f.validate(), null);
+  f.at(absolute + 1);
+  assert.equal(await f.validate(), null);
+  await f.checkActivity(absolute - 1);
+});
+
+test("logout immediately invalidates only the selected session and is repeatable", async t => {
+  const f = await sessionFixture(t);
+  f.at(minute);
+  const second = await verifyEmailCode(db, await f.begin(false));
+  assert.equal(second.status, "verified");
+  assert.equal(await f.sessionCount(), 2);
+
+  await f.logout();
+  assert.equal(await f.validate(), null);
+  await f.logout();
+  assert.equal(await f.sessionCount(), 1);
+  assert.deepEqual(await validateSession(db, second.token), f.identity);
+});
+
+test("concurrent validation and logout never recreate the session", async t => {
+  const f = await sessionFixture(t);
+  f.at(minute);
+  const results = await Promise.allSettled([
+    f.validate(), f.logout(), f.validate(), f.logout(), f.validate(), f.validate(),
+  ]);
+  assert.ok(results.every(result => result.status === "fulfilled"));
+  for (const { value } of results) {
+    if (value != null) assert.deepEqual(value, f.identity);
+  }
+  assert.equal(await f.sessionCount(), 0);
+  assert.equal(await f.validate(), null);
+  assert.equal(await f.sessionCount(), 0);
 });
