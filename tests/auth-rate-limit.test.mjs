@@ -28,6 +28,8 @@ const hooks = registerHooks({
 const { admitAuthRequest } = await import("../server/auth-rate-limit.mts");
 const { issueEmailCode } = await import("../server/auth-challenge.mts");
 const { emailIdentifier, ipIdentifier, matchesCode, isExpired } = await import("../server/auth.mts");
+const { verifyEmailCode } = await import("../server/auth-verification.mts");
+const { digestSessionToken } = await import("../server/auth.mts");
 hooks.deregister();
 
 const request = "REQUEST_CODE";
@@ -251,4 +253,185 @@ test("a repeated code generation failure rolls back replacement and both charges
   assert.equal((await f.read()).challengeId, first.challengeId);
   assert.equal(f.codes.length, 1);
   assert.deepEqual(await f.counts(request), { EMAIL: 1, IP: 1 });
+});
+
+async function verificationFixture(t, size = 2) {
+  const f = await challengeFixture(t, size);
+  const where = { email: email(1) };
+  const sessions = { where: { user: where } };
+  assert.equal(await db.user.count({ where }), 0);
+  t.after(async () => {
+    await db.session.deleteMany(sessions);
+    assert.equal(await db.session.count(sessions), 0);
+    await db.user.deleteMany({ where });
+    assert.equal(await db.user.count({ where }), 0);
+  });
+
+  return {
+    ...f,
+    user: () => db.user.findUnique({ where }),
+    sessionCount: () => db.session.count(sessions),
+    async begin(signup = true) {
+      const issued = await f.issue(signup);
+      assert.ok(issued.allowed);
+      return {
+        email: " " + email(1).toUpperCase() + " ",
+        ip: ip(1),
+        purpose: signup ? "SIGNUP" : "LOGIN",
+        challengeId: issued.challengeId,
+        code: f.codes.at(-1),
+      };
+    },
+  };
+}
+
+test("wrong guesses commit across devices and the fifth clears the digest", async t => {
+  const f = await verificationFixture(t);
+  const input = await f.begin();
+  const wrong = String((Number(input.code) + 1) % 1_000_000).padStart(6, "0");
+  for (let n = 1; n <= 5; n++) {
+    const result = await verifyEmailCode(db, { ...input, code: wrong, ip: ip(1 + n % 2) });
+    assert.equal(result.status, "invalid");
+    const row = await f.read();
+    assert.equal(row.failedAttempts, n);
+    assert.equal(row.codeDigest === null, n === 5);
+    assert.deepEqual(await f.counts(verify), { EMAIL: n, IP: n });
+  }
+  assert.equal((await verifyEmailCode(db, input)).status, "invalid");
+  assert.equal(await f.user(), null);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 6, IP: 6 });
+});
+
+test("exact expiry rejects a correct code and charges verification", async t => {
+  const f = await verificationFixture(t);
+  const input = await f.begin();
+  f.at(300_000);
+  assert.equal((await verifyEmailCode(db, input)).status, "invalid");
+  assert.equal(await f.user(), null);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 1, IP: 1 });
+});
+
+test("wrong email, purpose and replaced ID leave current attempts intact", async t => {
+  const f = await verificationFixture(t);
+  const old = await f.begin();
+  f.at(60_000);
+  const current = await f.begin();
+  for (const input of [
+    old,
+    { ...current, email: email(2) },
+    { ...current, purpose: "LOGIN" },
+    { ...current, challengeId: old.challengeId },
+  ]) {
+    assert.equal((await verifyEmailCode(db, input)).status, "invalid");
+  }
+  assert.equal((await f.read()).failedAttempts, 0);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 4, IP: 4 });
+  assert.equal((await verifyEmailCode(db, current)).status, "verified");
+});
+
+test("signup and login use one account, store token digests and reject replay", async t => {
+  const f = await verificationFixture(t);
+  const signup = await f.begin();
+  f.at(299_999);
+  const result = await verifyEmailCode(db, signup);
+  assert.equal(result.status, "verified");
+  const user = await f.user();
+  assert.equal(user.name, "test");
+  const session = await db.session.findUnique({
+    where: { tokenDigest: digestSessionToken(result.token) },
+  });
+  assert.equal(session.userId, user.id);
+  assert.equal(session.issuedAt.getTime(), start + 299_999);
+  assert.equal(session.lastActiveAt.getTime(), session.issuedAt.getTime());
+  assert.ok((await f.read()).codeDigest === null);
+  assert.equal((await verifyEmailCode(db, signup)).status, "invalid");
+  assert.equal(await f.sessionCount(), 1);
+
+  const login = await f.begin(false);
+  assert.equal((await verifyEmailCode(db, login)).status, "verified");
+  assert.equal((await f.user()).id, user.id);
+  assert.equal(await f.sessionCount(), 2);
+  f.at(360_000);
+  const duplicate = await f.begin();
+  assert.equal((await verifyEmailCode(db, duplicate)).status, "invalid");
+  assert.equal(await f.sessionCount(), 2);
+});
+
+test("login cannot create a missing user", async t => {
+  const f = await verificationFixture(t);
+  const login = await f.begin(false);
+  assert.equal((await verifyEmailCode(db, login)).status, "invalid");
+  assert.equal(await f.user(), null);
+});
+
+test("simultaneous submissions produce one signup session and charge all submissions", async t => {
+  const f = await verificationFixture(t);
+  const input = await f.begin();
+  const requests = Array.from({ length: 8 }, (_, i) =>
+    verifyEmailCode(db, { ...input, ip: ip(1 + i % 2) }));
+  const results = await Promise.allSettled(requests);
+  assert.ok(results.every(r => r.status === "fulfilled"));
+  assert.equal(results.filter(r => r.value.status === "verified").length, 1);
+  assert.equal(results.filter(r => r.value.status === "invalid").length, 7);
+  assert.equal(await f.sessionCount(), 1);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 8, IP: 8 });
+});
+
+test("both verification scopes throttle before consuming a valid code", async t => {
+  const f = await verificationFixture(t, 6);
+  const input = await f.begin();
+  for (let i = 0; i < 10; i++) {
+    for (let e = 2; e <= 6; e++) await f.submit(verify, e);
+  }
+  const byIP = await verifyEmailCode(db, input);
+  assert.equal(byIP.status, "throttled");
+  assert.equal(byIP.retryAfterSeconds, 900);
+
+  const other = { ...input, ip: ip(2) };
+  for (let i = 0; i < 10; i++) {
+    const result = await verifyEmailCode(db, { ...other, purpose: "LOGIN" });
+    assert.equal(result.status, "invalid");
+  }
+  const byEmail = await verifyEmailCode(db, other);
+  assert.equal(byEmail.status, "throttled");
+  assert.equal(byEmail.retryAfterSeconds, 900);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 60, IP: 60 });
+  assert.ok((await f.read()).codeDigest);
+  assert.equal(await f.user(), null);
+});
+
+test("failure after session insertion rolls back signup and leaves the code usable", async t => {
+  const f = await verificationFixture(t);
+  const input = await f.begin();
+  const failing = db.$extends({
+    query: {
+      session: {
+        async create({ args, query }) {
+          await query(args);
+          throw new Error("Synthetic failure after insert");
+        },
+      },
+    },
+  });
+  await assert.rejects(verifyEmailCode(failing, input), /Synthetic failure after insert/);
+  assert.equal(await f.sessionCount(), 0);
+  assert.equal(await f.user(), null);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 0, IP: 0 });
+  assert.equal((await verifyEmailCode(db, input)).status, "verified");
+  assert.equal(await f.sessionCount(), 1);
+});
+
+test("concurrent wrong guesses stop at five without losing verification charges", async t => {
+  const f = await verificationFixture(t);
+  const input = await f.begin();
+  const wrong = String((Number(input.code) + 1) % 1_000_000).padStart(6, "0");
+  const requests = Array.from({ length: 8 }, (_, i) =>
+    verifyEmailCode(db, { ...input, code: wrong, ip: ip(1 + i % 2) }));
+  const results = await Promise.allSettled(requests);
+  assert.ok(results.every(r => r.status === "fulfilled" && r.value.status === "invalid"));
+  const row = await f.read();
+  assert.equal(row.failedAttempts, 5);
+  assert.ok(row.codeDigest === null);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 8, IP: 8 });
+  assert.equal(await f.user(), null);
 });
