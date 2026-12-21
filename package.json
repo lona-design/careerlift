@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
-    "db:check": "npm run db:generate && node --env-file=.env scripts/check-db.mjs"
+    "db:check": "npm run db:generate && node --env-file=.env scripts/check-db.mjs",
+    "test:auth": "node --test tests/auth.test.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
