@@ -1,12 +1,12 @@
 "use client";
 
+import Brand from "./brand";
 import { useRef, useState } from "react";
 
 const guides = {
   About: "CareerLift helps Indian fresh graduates describe their education, projects and skills in plain English. Every claim should come from your own experience.",
   Pricing: "CareerLift will offer three free requests per day, resetting at midnight Indian Standard Time. Failed responses won’t count.",
   FAQ: "Can I write a CV without work experience? Yes. Start with a college project, a volunteer role or a skill you’ve practised. Describe what you personally contributed.",
-  "Get started": "Pick one project. Write down what you did, how you did it and what changed. Use the example below to turn those notes into a CV bullet. Personal coaching is coming later.",
 };
 
 const examples = {
@@ -28,20 +28,16 @@ export default function Home() {
   return (
     <>
       <header>
-        <a href="/" className="brand">
-          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-            <path d="M1 27V17l8-8v18zm11 0V12l8-8v23zm11 0V7l8-5v25z" />
-          </svg>
-          CareerLift
-        </a>
+        <Brand />
         <nav aria-label="Main">
-          {(["About", "Pricing", "FAQ", "Get started"] as const).map(item =>
+          {(["About", "Pricing", "FAQ"] as const).map(item =>
             <button key={item} aria-expanded={guide === item}
               ref={guide === item ? guideTrigger : null}
               onClick={() => setGuide(guide === item ? null : item)}>
-              {item}{item === "Get started" && <span aria-hidden="true"> ↗</span>}
+              {item}
             </button>
           )}
+          <a href="/auth">Get started<span aria-hidden="true"> ↗</span></a>
         </nav>
       </header>
       <main>

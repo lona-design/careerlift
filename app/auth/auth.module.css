@@ -1,0 +1,48 @@
+.header { flex-direction: row; }
+.header a:last-child, .auth button:enabled {
+  font-size: .94rem;
+  text-decoration: underline;
+  text-underline-offset: .22rem;
+}
+.auth {
+  max-width: 27rem;
+  margin: 5rem auto 3rem;
+  text-align: center;
+}
+.auth h1 { font-size: clamp(2rem, 10vw, 3.7rem); margin: 1rem 0; }
+.auth p { color: #484848; line-height: 1.55; margin: 0 auto 2rem; max-width: 24rem; }
+.field { text-align: left; margin-bottom: 1.3rem; }
+.field label { font-size: .94rem; font-weight: bold; }
+.field input {
+  display: block;
+  margin-top: .5rem;
+  border: 1px solid #777;
+  border-radius: .4rem;
+  width: 100%;
+  font: inherit;
+  padding: .9rem 1rem;
+  background: white;
+  color: #111;
+}
+.field input:focus { outline: .15rem solid #111; outline-offset: .15rem; }
+.field input[aria-invalid="true"] { border-color: #111; }
+.field input[inputmode="numeric"] {
+  font-size: 1.5rem;
+  text-align: center;
+  letter-spacing: .5rem;
+}
+.field div:not(:empty) { margin-top: .65rem; font-size: .9rem; font-weight: bold; }
+.auth button:disabled {
+  width: 100%;
+  background: #555;
+  color: white;
+  cursor: not-allowed;
+  padding: 1rem;
+  margin-bottom: .75rem;
+}
+.auth button:enabled { padding: .8rem .6rem; font-weight: bold; }
+.auth button.preview { margin-top: .65rem; font-weight: normal; }
+@media (max-width: 44rem) {
+  .auth { margin-top: 3rem; }
+  .header a:last-child { font-size: .85rem; }
+}

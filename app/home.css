@@ -1,17 +1,17 @@
 * { box-sizing: border-box; }
 body { margin: auto; width: min(90%, 72rem); color: #111; background: white; font: 1rem Arial, sans-serif; }
 button, a { color: inherit; }
-button { border: none; background: none; padding: .75rem 1rem; cursor: pointer; font: inherit; border-radius: 2rem; }
+button, nav a { text-decoration: none; border: none; background: none; padding: .75rem 1rem; cursor: pointer; font: inherit; border-radius: 2rem; }
 button:focus-visible, a:focus-visible { outline: .15rem solid currentColor; outline-offset: .25rem; }
 header, nav, .brand, .switch { display: flex; align-items: center; }
 header, .switch { justify-content: space-between; }
 header { padding: 1.5rem 0; border-bottom: 1px solid; }
 .brand { gap: .55rem; font-size: 1.5rem; letter-spacing: -.06em; font-weight: bold; text-decoration: none; }
 nav { gap: .5rem; font-size: .95rem; }
-nav button { transition: background-color 400ms; }
+nav button, nav a { transition: background-color 400ms; }
 button:hover, nav button[aria-expanded="true"] { background: #eee; }
-nav button:last-child, button[aria-pressed="true"] { background: #111; color: white; outline-color: black; }
-nav button:last-child:hover { background: #444; }
+nav a, button[aria-pressed="true"] { background: #111; color: white; outline-color: black; }
+nav a:hover { background: #444; }
 nav span { margin-left: .6rem; }
 aside { position: relative; padding: 1.5rem 3rem 1.5rem 0; border-bottom: 1px solid #ccc; }
 aside p { margin: .5rem 0 0; max-width: 50rem; line-height: 1.55; }
@@ -32,7 +32,7 @@ article + article { color: white; background: #111; }
 @media (max-width: 44rem) {
   header { flex-direction: column; gap: 1rem; padding: 1rem 0; }
   nav { gap: 0; font-size: .86rem; }
-  nav button, .switch button { padding: .65rem .6rem; }
+  nav button, nav a, .switch button { padding: .65rem .6rem; }
   nav span { margin-left: .1rem; }
   .hero { padding: 3rem 0; }
   .hero p { font-size: 1rem; }
