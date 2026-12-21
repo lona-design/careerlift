@@ -31,6 +31,9 @@ const { emailIdentifier, ipIdentifier, matchesCode, isExpired } = await import("
 const { verifyEmailCode } = await import("../server/auth-verification.mts");
 const { digestSessionToken } = await import("../server/auth.mts");
 const { validateSession, logoutSession } = await import("../server/auth-session.mts");
+const { NextRequest, NextResponse } = await import("next/server.js");
+const { readSessionCookie, setSessionCookie } = await import("../server/auth-cookie.mts");
+const { POST } = await import("../app/api/auth/logout/route.ts");
 hooks.deregister();
 
 const request = "REQUEST_CODE";
@@ -546,5 +549,139 @@ test("concurrent validation and logout never recreate the session", async t => {
   }
   assert.equal(await f.sessionCount(), 0);
   assert.equal(await f.validate(), null);
+  assert.equal(await f.sessionCount(), 0);
+});
+
+const productionOrigin = "https://careerlift.example.invalid";
+const localOrigin = "http://127.0.0.1:3000";
+const productionName = "__Host-careerlift_session";
+
+function routeFixture(t, development = false) {
+  const original = process.env;
+  process.env = { ...original, DATABASE_URL: connectionString };
+  process.env.NODE_ENV = development ? "development" : "production";
+  if (development) delete process.env.APP_ORIGIN;
+  else process.env.APP_ORIGIN = productionOrigin;
+  globalThis.careerLiftDb = db;
+  t.after(() => {
+    delete globalThis.careerLiftDb;
+    process.env = original;
+  });
+}
+
+function logoutRequest(token, origin = productionOrigin, extra = {}) {
+  const headers = new Headers(extra);
+  if (origin) headers.set("Origin", origin);
+  const name = process.env.NODE_ENV === "development" ? "careerlift_session" : productionName;
+  if (token) headers.set("Cookie", name + "=" + token);
+  const base = process.env.NODE_ENV === "development" ? localOrigin : productionOrigin;
+  return new NextRequest(base + "/api/auth/logout", { method: "POST", headers });
+}
+
+function checkResponse(response, status) {
+  assert.equal(response.status, status);
+  assert.equal(response.body, null);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.has("access-control-allow-origin"), false);
+  assert.equal(response.headers.has("set-cookie"), status === 204);
+}
+
+function checkAttributes(response, secure) {
+  const header = response.headers.get("set-cookie");
+  assert.ok(header.includes("; HttpOnly"));
+  assert.ok(header.toLowerCase().includes("; samesite=lax"));
+  assert.ok(header.includes("; Path=/"));
+  assert.equal(header.includes("; Secure"), secure);
+  assert.ok(!header.toLowerCase().includes("domain="));
+}
+
+for (const development of [true, false]) {
+  const mode = development ? "development" : "production";
+  test(mode + " cookie uses original issuance for expiry and matching logout attributes", async t => {
+    routeFixture(t, development);
+    const f = await verificationFixture(t);
+    f.at(123);
+    const verified = await verifyEmailCode(db, await f.begin());
+    assert.equal(verified.status, "verified");
+    const stored = await db.session.findUniqueOrThrow({
+      where: { tokenDigest: digestSessionToken(verified.token) },
+    });
+
+    f.at(10 * minute);
+    const response = new NextResponse(null);
+    setSessionCookie(response, verified);
+    checkAttributes(response, !development);
+    const name = development ? "careerlift_session" : productionName;
+    const cookie = response.cookies.get(name);
+    assert.ok(cookie.value === verified.token);
+    assert.equal(cookie.maxAge, undefined);
+    const deadline = stored.issuedAt.getTime() + absolute;
+    const header = response.headers.get("set-cookie");
+    assert.ok(header.includes("Expires=" + new Date(deadline).toUTCString()));
+
+    const request = logoutRequest(cookie.value, development ? localOrigin : productionOrigin);
+    assert.ok(readSessionCookie(request) === verified.token);
+    const result = await POST(request);
+    checkResponse(result, 204);
+    checkAttributes(result, !development);
+    const cleared = result.cookies.get(name);
+    assert.ok(cleared.value === "");
+    assert.equal(cleared.maxAge, 0);
+    assert.equal(await f.sessionCount(), 0);
+    checkResponse(await POST(request), 204);
+  });
+}
+
+test("logout safely clears missing, malformed and unknown cookies", async t => {
+  routeFixture(t);
+  const f = await sessionFixture(t);
+  for (const token of [undefined, "malformed", randomBytes(32).toString("base64url")]) {
+    checkResponse(await POST(logoutRequest(token)), 204);
+  }
+  assert.equal(await f.sessionCount(), 1);
+});
+
+test("logout rejects missing and foreign origins despite spoofed proxy headers", async t => {
+  routeFixture(t);
+  const f = await sessionFixture(t);
+  const foreign = "https://other.example.invalid";
+  for (const origin of [null, "null", foreign, productionOrigin + ".invalid", localOrigin]) {
+    const request = logoutRequest(f.token, origin, {
+      Host: "other.example.invalid",
+      "X-Forwarded-Host": "other.example.invalid",
+      "X-Forwarded-Proto": "https",
+    });
+    checkResponse(await POST(request), 403);
+  }
+  assert.equal(await f.sessionCount(), 1);
+});
+
+test("production requires an explicit trusted HTTPS origin", async t => {
+  routeFixture(t);
+  delete process.env.APP_ORIGIN;
+  checkResponse(await POST(logoutRequest()), 503);
+  for (const origin of [localOrigin, "null", productionOrigin + "/path"]) {
+    process.env.APP_ORIGIN = origin;
+    checkResponse(await POST(logoutRequest(undefined, origin)), 503);
+  }
+});
+
+test("failed session deletion returns 503 without clearing the cookie and allows retry", async t => {
+  routeFixture(t);
+  const f = await sessionFixture(t);
+  globalThis.careerLiftDb = db.$extends({
+    query: {
+      session: {
+        async deleteMany() {
+          throw new Error("Synthetic deletion failure");
+        },
+      },
+    },
+  });
+  const request = logoutRequest(f.token);
+  checkResponse(await POST(request), 503);
+  assert.equal(await f.sessionCount(), 1);
+  globalThis.careerLiftDb = db;
+  checkResponse(await POST(request), 204);
   assert.equal(await f.sessionCount(), 0);
 });

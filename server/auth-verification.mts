@@ -82,7 +82,7 @@ export async function verifyEmailCode(db: PrismaClient, input: Verification) {
             lastActiveAt: issuedAt,
           },
         });
-        return { status: "verified" as const, takeToken: () => token };
+        return { status: "verified" as const, issuedAt, takeToken: () => token };
       },
     };
   });
@@ -92,5 +92,5 @@ export async function verifyEmailCode(db: PrismaClient, input: Verification) {
   }
   if (result.status === "invalid") return result;
   // The transaction has committed. Only the server cookie handler needs this token.
-  return { status: result.status, token: result.takeToken() };
+  return { status: result.status, issuedAt: result.issuedAt, token: result.takeToken() };
 }
