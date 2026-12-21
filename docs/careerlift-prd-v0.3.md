@@ -81,6 +81,7 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D10 | API account setup may wait until integration; free access must be verified before live calls. |
 | D11 | The instructor will not provide API credits, as confirmed by the owner. |
 | D12 | Ananya Bhuyan approved the complete Q07 authentication configuration on 21 December 2026. |
+| D13 | Ananya Bhuyan approved [authentication storage](audit/authentication-plan.md) on 21 December 2026. Use User, EmailCodeChallenge, Session and AuthRateLimit. Use HMAC-SHA-256 for code digests and IP identifiers. Generate 32 random bytes per session token and store only its SHA-256 digest. Lock the challenge in a transaction for single-use verification. |
 
 ### Approved authentication settings (Q07)
 
@@ -149,7 +150,7 @@ Owner writes the shared recruiter prompt and classifier prompt, including label 
 | Area | Requirement and verification |
 |---|---|
 | Speed | Required five-second classifier timeout, streaming, non-blocking welcome email and 60-second recording limit. A03 proposes median first answer text within 10 seconds over 10 runs on a declared device/network; measure rather than claim. |
-| Security | Server validation, authorization, IP-based auth throttling and server-only credentials; no secrets in public repository, browser bundle or evidence. Apply the approved email and IP limits and session rules in D12. Code storage remains undecided. |
+| Security | Server validation, authorization, IP-based auth throttling and server-only credentials; no secrets in public repository, browser bundle or evidence. Apply the approved email and IP limits and session rules in D12. Apply D13 to credential storage and single-use verification. |
 | Privacy | Retain chats until owner deletion; explain actual provider processing before upload/recording; enforce ownership; keep private content out of operational logs; resolve audio/image/log/backup retention. Do not claim legal compliance without review. |
 | Cost | Enforce INR 0 owner spending, daily allowance, route output limits, maximum 10 conversation messages and one authorised backup. Classification, OCR and transcription may consume provider quota; resolve their caps and accounting before implementation. |
 | Accessibility | Associated labels, visible focus, Tab-key navigation, initial autofocus and readable status/errors; verify the four classroom ARIA fixes once provided. A05 additionally proposes 200% zoom and 4.5:1 normal-text contrast. |
@@ -229,7 +230,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | A01 | Numeric goal targets in Layer 1. | Proposed; neither approved nor measured. |
 | A02 | Three personas represent useful planning cases. | Unvalidated hypotheses. |
 | A03 | Ten-second median first-text performance target. | Proposed; requires measurement. |
-| A04 | Single-use codes and additional code/session protection details. | D12 confirms single use, replacement, attempts, throttling and expiry. Code storage remains open. |
+| A04 | Single-use codes and additional code/session protection details. | D12 confirms single use, replacement, attempts, throttling and expiry. D13 confirms storage and transaction locking. Retention, cleanup and secret rotation remain pending. |
 | A05 | Additional 200% zoom and contrast checks. | Proposed acceptance targets. |
 | A06 | Four listed responsive test widths. | Proposed test set. |
 | A07 | Apply the 2MB image limit after browser shrinking. | Reviewed interpretation, not instructor-confirmed. |

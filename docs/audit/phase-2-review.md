@@ -48,3 +48,7 @@ The numbers are CareerLift recommendations for the local assignment. [OWASP’s 
 Ananya Bhuyan approved the complete Q07 configuration proposed above. The earlier proposal status records the review before her decision. [PRD D12](../careerlift-prd-v0.3.md#approved-authentication-settings-q07) and [agent.md](../../agent.md#q07-authentication-settings) now record the agreed settings. Q07 is resolved. Code storage, email configuration and Phase 3 implementation and tests are pending.
 
 Phase 2 remains in progress. All four Q11 classroom ARIA requirements are still pending.
+
+## D13 update · 21 December 2026
+
+The owner subsequently approved the [authentication storage plan](authentication-plan.md) and transaction locking. Retention, cleanup and secret rotation remain pending. This decision leaves all four classroom ARIA requirements open.

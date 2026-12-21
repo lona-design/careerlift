@@ -88,6 +88,11 @@ Owner-approved on 21 December 2026 under PRD D12. Phase 3 implementation and tes
 - If either limit blocks a request, return HTTP 429 with a retry delay. Apply the same response to resend throttling.
 - End sessions after 30 minutes idle or 8 hours absolute from sign-in, whichever comes first. Invalidate the session immediately on logout.
 
+### Authentication storage (D13)
+
+- Owner-approved on 21 December 2026. Use User, EmailCodeChallenge, Session and AuthRateLimit. Use HMAC-SHA-256 for code digests and IP identifiers. Generate 32 random bytes per session token and store only its SHA-256 digest. Lock the challenge in a transaction for single-use verification.
+- See docs/audit/authentication-plan.md. Retention, cleanup and secret rotation remain pending.
+
 ### Verification and reporting
 
 - Run checks relevant to the changed behaviour; tests must pass before calling a feature complete.

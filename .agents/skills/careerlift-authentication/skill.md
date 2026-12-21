@@ -19,17 +19,17 @@ Editing static content or styling that does not affect authentication.
 1. Read root agent.md and PRD requirements F02–F03.
 2. Keep Phase 1 work limited to documentation.
 3. Follow the owner-approved Q07 settings in PRD D12 and the matching section in agent.md.
-4. Check that the two records agree before implementation. Resolve code storage separately.
+4. Check that the two records agree before implementation. Follow the approved D13 storage rules in the authentication plan.
 5. Keep signup, login and code entry on the same Auth page.
 6. Trim inputs and lowercase names and emails as required.
 7. Validate inputs in the browser and with Zod on every authentication route.
 8. Generate six-digit codes on the server using crypto.randomInt.
 9. Send codes using the assignment's Nodemailer and Gmail SMTP setup.
 10. Enforce code expiry on the server and display a countdown.
-11. Invalidate codes immediately on successful use, replacement or the final allowed incorrect attempt.
+11. Use HMAC-SHA-256 code digests and lock the challenge in the verification transaction. Invalidate codes immediately on successful use, replacement or the final allowed incorrect attempt.
 12. Enforce independent email and IP limits on the server. Share counters across signup and login, preserve them on resend and return HTTP 429 with a retry delay when throttled.
 13. Store IP identifiers using HMAC SHA-256 rather than raw IP addresses.
-14. Protect the dashboard and private APIs with server-side session checks.
+14. Generate 32 random bytes per session and store only the SHA-256 digest. Protect the dashboard and private APIs with server-side session checks.
 15. Verify ownership before returning any user's private data.
 16. Enforce the earlier of idle and absolute expiry. Destroy the server session immediately on logout.
 17. Send the welcome email without blocking signup.
@@ -54,4 +54,4 @@ Editing static content or styling that does not affect authentication.
 When fixing logged-out chat access, inspect the server session check, add the required rejection and verify that the response contains no private chat data.
 
 ## Pending decisions
-Code storage, private email configuration and the four Q11 classroom ARIA requirements remain pending. Local database connectivity was verified separately. Authentication has not been implemented.
+Retention, cleanup, secret rotation, private email configuration and the four Q11 classroom ARIA requirements remain pending. Local database connectivity was verified separately. Runtime authentication and concurrency tests remain pending.

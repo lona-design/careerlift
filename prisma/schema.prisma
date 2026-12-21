@@ -9,3 +9,57 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum ChallengePurpose {
+  SIGNUP
+  LOGIN
+}
+
+enum RateOperation {
+  REQUEST_CODE
+  VERIFY_CODE
+}
+
+enum RateScope {
+  EMAIL
+  IP
+}
+
+model User {
+  id       String    @id @default(uuid()) @db.Uuid
+  email    String    @unique
+  name     String
+  sessions Session[]
+}
+
+// Signup can precede User creation. Replace the challenge ID on each issuance.
+model EmailCodeChallenge {
+  email          String           @id
+  challengeId    String           @unique @default(uuid()) @db.Uuid
+  purpose        ChallengePurpose
+  pendingName    String?
+  codeDigest     Bytes?
+  failedAttempts Int              @default(0)
+  issuedAt       DateTime         @db.Timestamptz(3)
+  expiresAt      DateTime         @db.Timestamptz(3)
+}
+
+model Session {
+  tokenDigest  Bytes    @id
+  userId       String   @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  issuedAt     DateTime @default(now()) @db.Timestamptz(3)
+  lastActiveAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}
+
+// Signup and login share keys. Lock both scopes before counting and appending.
+model AuthRateLimit {
+  operation     RateOperation
+  scope         RateScope
+  subjectDigest Bytes
+  admittedAt    DateTime[]    @default([]) @db.Timestamptz(3)
+
+  @@id([operation, scope, subjectDigest])
+}
