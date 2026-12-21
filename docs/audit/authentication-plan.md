@@ -45,9 +45,11 @@ Keep raw codes transient for delivery and checking. Never persist raw codes or t
 
 ## Open decisions and private configuration
 
+- **One-time local recovery, 22 December 2026.** The owner approved restoring the local database configuration and replacing the missing `AUTH_CODE_HMAC_KEY`, `AUTH_RATE_LIMIT_HMAC_KEY` and `AUTH_PROXY_KEY`. Independent replacements were generated privately. Outstanding codes from the previous key are invalid, and prior rate-limit identities cannot be reused. The broader rotation policy remains unresolved.
 - **A04 follow-up.** Retention, cleanup and secret rotation remain pending. No scheduled purge, cascading account deletion or key rotation policy is part of this schema. Proposed cleanup clears pending names and digests as soon as invalid, retains issuance time through the cooldown, prunes rate events after 15 minutes and removes expired sessions. Decide cleanup frequency, inactive account retention and key rotation. Expiry must work even if cleanup is delayed.
 - **Q06 privacy.** Log and backup retention, physical deletion timing and provider mail retention remain unresolved. Clarify what stays in Gmail’s sent mail. Avoid promising immediate erasure from backups or inboxes.
-- **Proposed SMTP names.** `SMTP_HOST` (smtp.gmail.com), `SMTP_PORT` (465), `SMTP_SECURE` (true for immediate TLS), `SMTP_USER`, `SMTP_APP_PASSWORD` and `SMTP_FROM` (default to the authenticated sender). Confirm the existing account supports [Google app passwords](https://support.google.com/accounts/answer/185833?hl=en) with two-step verification before relying on this option. See [Nodemailer SMTP](https://nodemailer.com/smtp).
+- **SMTP dependency approval.** The owner approved exact pins for Nodemailer 10.6.10 at runtime and @types/nodemailer 8.0.2 for development. The runtime includes TypeScript declarations.
+- **Gmail check.** Keep the six SMTP settings from `.env.example` in ignored `.env`. Use plain addresses and a Google app password. `npm run smtp:check` verifies TLS on port 465 and authenticates without sending mail. Verification succeeded locally. Delivery remains untested. The server-only sender is not connected to a route.
 - **Other server settings.** Reuse `DATABASE_URL`. Proposed secret names are `AUTH_CODE_HMAC_KEY` and `AUTH_RATE_LIMIT_HMAC_KEY`. Keep values private in the ignored environment file, with names and placeholders only in the example. Never share values in chat. No paid mail service or new infrastructure.
 - **Q11.** All four classroom ARIA requirements remain pending. Phase 2 remains in progress.
 
