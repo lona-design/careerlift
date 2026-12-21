@@ -52,3 +52,7 @@ The shell could not locate psql, postgres, pg_isready or docker on PATH. Postgre
 Verify usable no-charge Gemini and DeepSeek access, including any backup, before live calls. No instructor credits are available. A free listing alone is insufficient. No alternative provider was selected. This blocks live integration and real provider evidence only. At three successes per day, 20 successful evidence requests on one account require at least seven IST calendar days.
 
 No application tests, database connections, migrations, installations, API calls, deletions, commits or pushes were performed.
+
+## Q07 decision update · 21 December 2026
+
+The owner has since approved Q07. [PRD D12](../careerlift-prd-v0.3.md#approved-authentication-settings-q07) and agent.md record the settings. The Phase 1 findings above remain historical. See the [Phase 2 review](phase-2-review.md) for later checks and outstanding classroom ARIA requirements.

@@ -80,6 +80,19 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D09 | Additional owner spending is INR 0. Do not activate paid services or assume funding. |
 | D10 | API account setup may wait until integration; free access must be verified before live calls. |
 | D11 | The instructor will not provide API credits, as confirmed by the owner. |
+| D12 | Ananya Bhuyan approved the complete Q07 authentication configuration on 21 December 2026. |
+
+### Approved authentication settings (Q07)
+
+- Expire each email code 5 minutes after issuance. Wait 60 seconds per normalized email before resending.
+- Allow at most 5 incorrect attempts per code across devices. Invalidate the code on the fifth failure and immediately after successful use or replacement.
+- Code requests, including resends, are limited to 3 per email and 15 per IP per rolling 15 minutes.
+- Verification submissions are limited to 10 per email and 50 per IP per rolling 15 minutes.
+- For each operation, share limits across signup and login. Enforce email and IP limits independently on the server. Preserve rate-limit counters after resending.
+- If either limit blocks a request, return HTTP 429 with a retry delay. Apply the same response to resend throttling.
+- End sessions after 30 minutes idle or 8 hours absolute from sign-in, whichever comes first. Invalidate the session immediately on logout.
+
+These settings are mirrored in [agent.md](../agent.md#q07-authentication-settings). Implementation and verification remain pending.
 
 ### Features and acceptance
 
@@ -88,8 +101,8 @@ Must Have features come from the assignment or confirmed owner decisions. A list
 | ID | Feature | Priority | Done when |
 |---|---|---|---|
 | F01 | Home | Must Have | Header contains logo, navigation and one Get started button; hero heading stays on one line at supported widths; About, pricing and FAQ use conditional rendering on this page; pricing explains the free allowance without suggesting an implemented paid plan. |
-| F02 | Passwordless login | Must Have | Signup, login and code entry share one Auth page; the server generates six-digit codes with crypto.randomInt and sends them using Nodemailer/Gmail SMTP port 465; invalid/expired codes fail and an expiry countdown is visible. |
-| F03 | Auth validation and protection | Must Have | Inputs are trimmed and names/emails lowercased; invalid email disables submit and shows inline feedback; every auth route uses server-side Zod and configured per-IP limits returning 429; stored IP identifiers use HMAC SHA-256; dashboard and private data reject unauthenticated access; logout destroys the session; welcome email does not block signup. Q07 defines the missing values. |
+| F02 | Passwordless login | Must Have | Signup, login and code entry share one Auth page; the server generates six-digit codes with crypto.randomInt and sends them using Nodemailer/Gmail SMTP port 465; invalid/expired codes fail and an expiry countdown is visible. Apply D12 for expiry, resend and code invalidation. |
+| F03 | Auth validation and protection | Must Have | Inputs are trimmed and names/emails lowercased; invalid email disables submit and shows inline feedback; every auth route uses server-side Zod and configured per-IP limits returning 429; stored IP identifiers use HMAC SHA-256; dashboard and private data reject unauthenticated access; logout destroys the session; welcome email does not block signup. Apply D12 for attempts, request and verification limits, throttling responses and session expiry. |
 | F04 | Dashboard and history | Must Have | Sidebar lists the user's chats; chat area contains text, upload and microphone controls; users can start/reopen their own chats; another user's data cannot be read or changed. |
 | F05 | Career assistance | Must Have | Grammar fixes, CV rewrites and cover letters use supplied facts; first drafts use real education, skills and projects; missing facts cause clarification; a rewrite without a CV asks for the CV first. First-draft routing remains Q03/A08. |
 | F06 | Shared recruiter behaviour | Must Have | Both models use the same owner-written prompt: experienced Indian recruiter, honest but kind, plain English; no invented jobs, skills, grades or experience; fabrication requests are politely refused and explained; answer text has no asterisks or em dashes and does not identify the model. |
@@ -136,7 +149,7 @@ Owner writes the shared recruiter prompt and classifier prompt, including label 
 | Area | Requirement and verification |
 |---|---|
 | Speed | Required five-second classifier timeout, streaming, non-blocking welcome email and 60-second recording limit. A03 proposes median first answer text within 10 seconds over 10 runs on a declared device/network; measure rather than claim. |
-| Security | Server validation, authorization, IP-based auth throttling and server-only credentials; no secrets in public repository, browser bundle or evidence. Additional code/session protection details remain A04/Q07. |
+| Security | Server validation, authorization, IP-based auth throttling and server-only credentials; no secrets in public repository, browser bundle or evidence. Apply the approved email and IP limits and session rules in D12. Code storage remains undecided. |
 | Privacy | Retain chats until owner deletion; explain actual provider processing before upload/recording; enforce ownership; keep private content out of operational logs; resolve audio/image/log/backup retention. Do not claim legal compliance without review. |
 | Cost | Enforce INR 0 owner spending, daily allowance, route output limits, maximum 10 conversation messages and one authorised backup. Classification, OCR and transcription may consume provider quota; resolve their caps and accounting before implementation. |
 | Accessibility | Associated labels, visible focus, Tab-key navigation, initial autofocus and readable status/errors; verify the four classroom ARIA fixes once provided. A05 additionally proposes 200% zoom and 4.5:1 normal-text contrast. |
@@ -192,7 +205,7 @@ The agreed working preference is ChatGPT planning with Codex and VS Code. The br
 
 Also check denied microphone permission, unsupported formats, lost connectivity, clipboard failure, expired sessions, ownership isolation and concurrent requests. Additional checks do not replace the required ten evidence rows.
 
-### Open questions
+### Questions and decision status
 
 | ID | Question or dependency | Resolution point |
 |---|---|---|
@@ -202,7 +215,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | Q04 | Do OCR/transcription consume allowance? Do completed refusals/clarifications count? What limits protect preprocessing? | Resolve before affected request/accounting flows; voice still checks login and allowance. |
 | Q05 | How are partial output, recovery and failed-message persistence handled? | Resolve before streaming/fallback implementation; preserve D08. |
 | Q06 | What are image/audio/log/backup retention and physical deletion policies? | Resolve before affected storage/deletion; no unverified erasure promises. |
-| Q07 | What are code/session lifetimes, resend delay and per-route auth limits? | Resolve before auth implementation; record required limits in agent.md. |
+| Q07 | Resolved by owner approval of D12 on 21 December 2026. | Recorded in agent.md. Verify enforcement in Phase 3. |
 | Q08 | Does the 2MB rejection apply after browser shrinking? A07 recommends yes. | Resolve before uploads and tests; do not claim instructor confirmation. |
 | Q09 | How are tokens attributed to messages, classifier calls and failed attempts? | Resolve before usage persistence; preserve actual usage and avoid fabricated or double-counted totals. |
 | Q10 | Is the agreed Codex/VS Code workflow accepted for this assignment? | Document before claiming literal compliance with named tools. |
@@ -216,7 +229,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | A01 | Numeric goal targets in Layer 1. | Proposed; neither approved nor measured. |
 | A02 | Three personas represent useful planning cases. | Unvalidated hypotheses. |
 | A03 | Ten-second median first-text performance target. | Proposed; requires measurement. |
-| A04 | Single-use codes and additional code/session protection details. | Proposed; Q07 remains unresolved. |
+| A04 | Single-use codes and additional code/session protection details. | D12 confirms single use, replacement, attempts, throttling and expiry. Code storage remains open. |
 | A05 | Additional 200% zoom and contrast checks. | Proposed acceptance targets. |
 | A06 | Four listed responsive test widths. | Proposed test set. |
 | A07 | Apply the 2MB image limit after browser shrinking. | Reviewed interpretation, not instructor-confirmed. |

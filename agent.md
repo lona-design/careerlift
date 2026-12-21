@@ -74,9 +74,19 @@ Budget: INR 0 of additional owner spending, explicitly required by the owner.
 - Keep `.env` and credential variants ignored by Git; commit only placeholder configuration examples.
 - Validate server inputs and enforce server authorization for all private data and protected actions.
 - Keep actual session tokens, login codes, credentials and raw personal CV content out of diagnostic reports.
-- Required auth limits must be written here before auth implementation: request-code limit, verify-code limit, resend delay, code lifetime and session lifetime.
-- Those numeric values are currently unresolved. Do not silently pick or implement them.
 - The classifier default route and owner's rationale are currently unresolved; record both here before routing implementation.
+
+### Q07 authentication settings
+
+Owner-approved on 21 December 2026 under PRD D12. Phase 3 implementation and testing remain pending.
+
+- Expire each email code 5 minutes after issuance. Wait 60 seconds per normalized email before resending.
+- Allow at most 5 incorrect attempts per code across devices. Invalidate the code on the fifth failure and immediately after successful use or replacement.
+- Code requests, including resends, are limited to 3 per email and 15 per IP per rolling 15 minutes.
+- Verification submissions are limited to 10 per email and 50 per IP per rolling 15 minutes.
+- For each operation, share limits across signup and login. Enforce email and IP limits independently on the server. Preserve rate-limit counters after resending.
+- If either limit blocks a request, return HTTP 429 with a retry delay. Apply the same response to resend throttling.
+- End sessions after 30 minutes idle or 8 hours absolute from sign-in, whichever comes first. Invalidate the session immediately on logout.
 
 ### Verification and reporting
 
@@ -107,7 +117,8 @@ Budget: INR 0 of additional owner spending, explicitly required by the owner.
 - [x] Migration, branch, push, dependency, server-call and step-size boundaries are explicit.
 - [x] INR 0 restriction is explicit and no-charge provider verification is required.
 - [x] Completion requires relevant tests and truthful reporting.
-- [ ] Numeric auth limits and classifier default/rationale await owner setup decisions.
+- [x] Owner-approved Q07 settings are recorded above.
+- [ ] Classifier default and rationale await the owner's decision.
 - [x] Five lean project skill files are drafted and their paths match the triggers above.
 - [x] PRD v0.3 and conflict-audit text are supplied; this agent draft now references v0.3.
 - [x] Verified skill citations and absence of older PRDs, updated the audit log and saved the local workspace test.

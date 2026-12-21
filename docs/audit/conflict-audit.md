@@ -107,3 +107,7 @@ The saved documents pass the requested context checks. See the [workspace test](
 Scaffolding and implementation remain outstanding.
 
 Unverified free API access does not prevent context work, but it blocks unverified live calls.
+
+## Q07 decision update · 21 December 2026
+
+The owner resolved the authentication limits in C04 through [PRD D12](../careerlift-prd-v0.3.md#approved-authentication-settings-q07). The earlier gap list records the original findings. C04 remains open for routing, accounting and retention. C02 remains open.
