@@ -2,6 +2,11 @@
 
 D13 approved on 21 December 2026 · ₹0 additional spending · Schema batch only. Migration execution belongs to the owner.
 
+## Task 1 validation update
+
+The owner approved adding Zod as an exact dependency. Zod 4.6.7 now validates the verification JSON and the logout session cookie. Logout needs no body. This covers F03's Zod requirement for both existing routes. Future authentication routes also require Zod.
+Browser verification remains blocked until trusted local client-IP handling is configured. The authenticated proxy requirements in `.env.example` still apply.
+
 ## Approved requirements
 
 [PRD v0.3, D12 and F02–F03](../careerlift-prd-v0.3.md#approved-authentication-settings-q07) and [agent.md](../../agent.md#q07-authentication-settings) agree on Q07.

@@ -34,6 +34,7 @@ const { validateSession, logoutSession } = await import("../server/auth-session.
 const { NextRequest, NextResponse } = await import("next/server.js");
 const { readSessionCookie, setSessionCookie } = await import("../server/auth-cookie.mts");
 const { POST } = await import("../app/api/auth/logout/route.ts");
+const { POST: verifyPost } = await import("../app/api/auth/verify/route.ts");
 hooks.deregister();
 
 const request = "REQUEST_CODE";
@@ -684,4 +685,133 @@ test("failed session deletion returns 503 without clearing the cookie and allows
   globalThis.careerLiftDb = db;
   checkResponse(await POST(request), 204);
   assert.equal(await f.sessionCount(), 0);
+});
+
+async function verifyRouteFixture(t) {
+  routeFixture(t);
+  const f = await verificationFixture(t);
+  const key = randomBytes(32).toString("hex");
+  process.env.AUTH_PROXY_KEY = key;
+  const { ip: peer, ...input } = await f.begin();
+  function send(body = input, headers = {}) {
+    return verifyPost(new Request(productionOrigin + "/api/auth/verify", {
+      method: "POST",
+      headers: {
+        Origin: productionOrigin,
+        "Content-Type": "application/json",
+        "X-CareerLift-Proxy-Key": key,
+        "X-CareerLift-Client-IP": peer,
+        ...headers,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }));
+  }
+  return { ...f, input, send };
+}
+
+test("verify preserves leading zeros and issues a committed session cookie only once", async t => {
+  t.mock.method(crypto, "randomInt", () => 42);
+  const f = await verifyRouteFixture(t);
+  assert.ok(/^0\d{5}$/.test(f.input.code));
+  const response = await f.send({ ...f.input, challengeId: f.input.challengeId.toUpperCase() });
+  checkResponse(response, 204);
+  checkAttributes(response, true);
+  const token = response.cookies.get(productionName).value;
+  assert.deepEqual(await validateSession(db, token), { userId: (await f.user()).id });
+  checkResponse(await f.send(), 401);
+  assert.equal(await f.sessionCount(), 1);
+});
+
+test("verify rejects malformed, oversized and non-JSON input before admission", async t => {
+  const f = await verifyRouteFixture(t);
+  for (const name of Object.keys(f.input)) {
+    checkResponse(await f.send({ ...f.input, [name]: undefined }), 400);
+    checkResponse(await f.send({ ...f.input, [name]: [] }), 400);
+  }
+  for (const patch of [
+    { email: "invalid" }, { email: "a..b@example.invalid" }, { purpose: "OTHER" },
+    { challengeId: "invalid" }, { code: 123456 }, { code: "12345" },
+    { code: "12345a" }, { code: " 012345 " }, { ip: ip(2) },
+  ]) {
+    checkResponse(await f.send({ ...f.input, ...patch }), 400);
+  }
+  checkResponse(await f.send("{"), 400);
+  checkResponse(await f.send('{"email":'), 400);
+  checkResponse(await f.send([]), 400);
+  checkResponse(await f.send("null"), 400);
+  checkResponse(await f.send(undefined, { "Content-Type": "text/plain" }), 415);
+  checkResponse(await f.send(" ".repeat(4097)), 413);
+  checkResponse(await f.send(undefined, { "Content-Length": "5000" }), 413);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 0, IP: 0 });
+});
+
+test("verify requires trusted origin and authenticated peer IP despite forwarded headers", async t => {
+  const f = await verifyRouteFixture(t);
+  checkResponse(await f.send(undefined, { Origin: localOrigin }), 403);
+  for (const headers of [
+    { "X-CareerLift-Proxy-Key": "" },
+    { "X-CareerLift-Proxy-Key": randomBytes(32).toString("hex") },
+    { "X-CareerLift-Client-IP": "" },
+    { "X-CareerLift-Client-IP": ip(1) + ", " + ip(2) },
+  ]) {
+    checkResponse(await f.send(undefined, { ...headers, "X-Forwarded-For": ip(2) }), 503);
+  }
+  delete process.env.AUTH_PROXY_KEY;
+  checkResponse(await f.send(), 503);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 0, IP: 0 });
+  assert.equal(await f.sessionCount(), 0);
+});
+
+test("verify rejects wrong, missing and expired challenges identically", async t => {
+  const f = await verifyRouteFixture(t);
+  const wrong = String((Number(f.input.code) + 1) % 1_000_000).padStart(6, "0");
+  checkResponse(await f.send({ ...f.input, code: wrong }), 401);
+  assert.equal((await f.read()).failedAttempts, 1);
+  checkResponse(await f.send({ ...f.input, email: email(2) }), 401);
+  f.at(300_000);
+  checkResponse(await f.send(), 401);
+  assert.equal(await f.sessionCount(), 0);
+});
+
+test("verify returns Retry-After without consuming the challenge", async t => {
+  const f = await verifyRouteFixture(t);
+  for (let i = 0; i < 10; i++) await f.submit(verify);
+  f.at(1001);
+  const response = await f.send();
+  checkResponse(response, 429);
+  assert.equal(response.headers.get("retry-after"), "899");
+  assert.ok((await f.read()).codeDigest);
+  assert.equal(await f.sessionCount(), 0);
+});
+
+test("verify fails before consumption on invalid server or cookie configuration", async t => {
+  const f = await verifyRouteFixture(t);
+  for (const name of ["APP_ORIGIN", "DATABASE_URL", "AUTH_CODE_HMAC_KEY", "AUTH_RATE_LIMIT_HMAC_KEY"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    checkResponse(await f.send(), 503);
+    process.env[name] = saved;
+  }
+  process.env.APP_ORIGIN = localOrigin;
+  checkResponse(await f.send(undefined, { Origin: localOrigin }), 503);
+  assert.ok((await f.read()).codeDigest);
+  assert.deepEqual(await f.counts(verify), { EMAIL: 0, IP: 0 });
+});
+
+test("verify suppresses database errors and rolls back before cookie issuance", async t => {
+  const f = await verifyRouteFixture(t);
+  globalThis.careerLiftDb = db.$extends({
+    query: {
+      session: {
+        async create() {
+          throw new Error("Synthetic insert failure");
+        },
+      },
+    },
+  });
+  checkResponse(await f.send(), 503);
+  assert.equal(await f.sessionCount(), 0);
+  assert.equal(await f.user(), null);
+  globalThis.careerLiftDb = db;
+  checkResponse(await f.send(), 204);
 });
