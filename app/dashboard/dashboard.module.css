@@ -1,0 +1,102 @@
+.header { flex-direction: row; }
+.header a:last-child { font-size: .94rem; text-underline-offset: .22rem; }
+.workspace {
+  display: grid;
+  grid-template-columns: min(24%, 16rem) minmax(0, 1fr);
+  min-height: calc(100svh - 5.1rem);
+}
+.sidebar {
+  border-right: 1px solid #ccc;
+  border-bottom: none;
+  padding: 2.5rem 1rem 2rem 0;
+}
+.sidebar .toggle { display: none; }
+.history h2 { margin: 0 0 1.2rem; font-size: 1.1rem; }
+.history p { font-size: .94rem; color: #555; }
+.chat {
+  margin: auto;
+  padding: 4rem 0;
+  width: min(90%, 44rem);
+  text-align: center;
+}
+.chat h1 {
+  font-size: clamp(2.65rem, 5.6vw, 4.9rem);
+  margin: 1rem 0;
+}
+.chat p {
+  max-width: 29rem;
+  margin: auto;
+  color: #484848;
+  line-height: 1.55;
+}
+.composer {
+  border: 1px solid #777;
+  border-radius: 1.2rem;
+  margin: 3rem 0 1rem;
+  padding: 1.25rem;
+  text-align: left;
+}
+.composer label { font-size: .9rem; font-weight: bold; }
+.composer textarea {
+  display: block;
+  margin: .65rem 0 1rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  resize: none;
+  background: white;
+  font: 1rem/1.5 Arial, sans-serif;
+}
+.composer textarea::placeholder { color: #555; opacity: 1; }
+.composer :disabled { cursor: not-allowed; opacity: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  padding: .7rem;
+  font-size: .9rem;
+  background: white;
+  border: 1px solid #bbb;
+  color: #555;
+}
+.actions button:last-child {
+  margin-left: auto;
+  background: #555;
+  color: white;
+  border-color: #555;
+  padding-inline: 1.1rem;
+}
+.actions svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat .notice { max-width: none; font-size: .88rem; }
+@media (max-width: 44rem) {
+  .header a:last-child { font-size: .85rem; }
+  .workspace { display: block; min-height: auto; }
+  .sidebar { padding: .5rem 0; border: none; border-bottom: 1px solid #ccc; }
+  .sidebar .toggle {
+    position: static;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    border-radius: .4rem;
+    padding: .5rem;
+    font-size: 1rem;
+    font-weight: bold;
+  }
+  .toggle span { font-size: 1.5rem; font-weight: normal; }
+  .toggle[aria-expanded="false"] + .history, .history h2 { display: none; }
+  .history p { margin: .25rem .5rem .75rem; }
+  .chat { width: 100%; padding: 3rem 0; }
+  .chat h1 { font-size: clamp(2rem, 9.5vw, 4rem); }
+  .composer { padding: 1rem; margin-top: 2rem; }
+}
