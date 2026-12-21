@@ -41,6 +41,7 @@
   margin-bottom: .75rem;
 }
 .auth button:enabled { padding: .8rem .6rem; font-weight: bold; }
+.auth div > button { margin-left: .5rem; }
 .auth button.preview { margin-top: .65rem; font-weight: normal; }
 @media (max-width: 44rem) {
   .auth { margin-top: 3rem; }

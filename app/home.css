@@ -2,7 +2,8 @@
 body { margin: auto; width: min(90%, 72rem); color: #111; background: white; font: 1rem Arial, sans-serif; }
 button, a { color: inherit; }
 button, nav a { text-decoration: none; border: none; background: none; padding: .75rem 1rem; cursor: pointer; font: inherit; border-radius: 2rem; }
-button:focus-visible, a:focus-visible { outline: .15rem solid currentColor; outline-offset: .25rem; }
+button:focus-visible, a:focus-visible { outline: .15rem solid #111; outline-offset: .25rem; }
+:focus-visible { scroll-margin-block: 1rem; }
 header, nav, .brand, .switch { display: flex; align-items: center; }
 header, .switch { justify-content: space-between; }
 header { padding: 1.5rem 0; border-bottom: 1px solid; }
@@ -10,7 +11,7 @@ header { padding: 1.5rem 0; border-bottom: 1px solid; }
 nav { gap: .5rem; font-size: .95rem; }
 nav button, nav a { transition: background-color 400ms; }
 button:hover, nav button[aria-expanded="true"] { background: #eee; }
-nav a, button[aria-pressed="true"] { background: #111; color: white; outline-color: black; }
+nav a, button[aria-pressed="true"] { background: #111; color: white; }
 nav a:hover { background: #444; }
 nav span { margin-left: .6rem; }
 aside { position: relative; padding: 1.5rem 3rem 1.5rem 0; border-bottom: 1px solid #ccc; }
@@ -23,7 +24,7 @@ h1 { font: normal clamp(1rem, 10vw, 7.8rem)/1.05 "Times New Roman", serif; lette
 .hero p { font-size: 1.18rem; line-height: 1.55; max-width: 39rem; margin: auto; color: #484848; }
 .example { max-width: 61rem; margin: 0 auto 4rem; }
 .switch { margin-bottom: 1rem; }
-.switch div { padding: .2rem; border: 1px solid #ccc; border-radius: 2rem; font-size: .88rem; }
+.switch div { padding: .2rem; border: 1px solid #777; border-radius: 2rem; font-size: .88rem; }
 .switch button { padding: .55rem 1.25rem; }
 .pages { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid; }
 article { padding: 2.5rem; }
@@ -40,4 +41,7 @@ article + article { color: white; background: #111; }
   .pages { grid-template-columns: 1fr; }
   article { padding: 1.5rem; }
   article p { font-size: 1.3rem; margin-top: 1rem; }
+}
+@media (max-width: 22rem) {
+  .hero small::before, .hero small::after { display: none; }
 }

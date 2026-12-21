@@ -58,7 +58,7 @@
   padding: .7rem;
   font-size: .9rem;
   background: white;
-  border: 1px solid #bbb;
+  border: 1px solid #777;
   color: #555;
 }
 .actions button:last-child {
@@ -99,4 +99,9 @@
   .chat { width: 100%; padding: 3rem 0; }
   .chat h1 { font-size: clamp(2rem, 9.5vw, 4rem); }
   .composer { padding: 1rem; margin-top: 2rem; }
+}
+@media (max-width: 22rem) {
+  .composer { padding: .75rem; }
+  .actions { gap: .25rem; }
+  .actions button, .actions button:last-child { padding-inline: .5rem; }
 }
