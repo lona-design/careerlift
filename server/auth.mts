@@ -38,7 +38,7 @@ export function generateCode(): string {
   return crypto.randomInt(1_000_000).toString().padStart(6, "0");
 }
 
-function normalizeEmail(email: string) {
+export function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 

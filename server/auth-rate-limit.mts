@@ -18,10 +18,25 @@ class Throttled extends Error {
 }
 
 // No signup/login dimension: both flows and all resends share the operation's keys.
-// Call once per validated submission, before checking a submitted code.
+// Issuance uses withAuthAdmission directly. Don't charge it twice.
 export async function admitAuthRequest(
   db: PrismaClient, operation: RateOperation, email: string, ip: string,
 ): Promise<RateDecision> {
+  return withAuthAdmission<RateDecision>(db, operation, email, ip, async () => ({
+    earliestMs: 0,
+    apply: async () => ({ allowed: true, retryAfterSeconds: 0 }),
+  }));
+}
+
+// Acquire any additional locks before reading the clock. Apply the change
+// and charge both scopes in the same transaction, or roll back all three.
+export async function withAuthAdmission<T>(
+  db: PrismaClient, operation: RateOperation, email: string, ip: string,
+  prepare: (tx: Prisma.TransactionClient) => Promise<{
+    earliestMs: number;
+    apply: (now: number) => Promise<T>;
+  }>,
+): Promise<T | Extract<RateDecision, { allowed: false }>> {
   const limits = operation === "REQUEST_CODE" ? authSettings.requestCode : authSettings.verifyCode;
   const subjects: Subject[] = [
     { operation, scope: "EMAIL", subjectDigest: emailIdentifier(email) },
@@ -29,7 +44,7 @@ export async function admitAuthRequest(
   ];
 
   try {
-    await db.$transaction(async tx => {
+    return await db.$transaction(async tx => {
       const histories: Date[][] = [];
       // Always acquire EMAIL before IP, including when the keys don't exist yet.
       for (const subject of subjects) {
@@ -43,10 +58,11 @@ export async function admitAuthRequest(
         histories.push(row.admittedAt);
       }
 
+      const pending = await prepare(tx);
       // Read the server clock after lock waits. The window is (now - 15 min, now].
       const now = Date.now();
       const cutoff = now - authSettings.rollingWindowMs;
-      let retryMs = 0;
+      let retryMs = Math.max(0, pending.earliestMs - now);
       const active = histories.map((events, index) => {
         const limit = subjects[index].scope === "EMAIL" ? limits.email : limits.ip;
         const recent = events.filter(event => event.getTime() > cutoff && event.getTime() <= now);
@@ -64,8 +80,8 @@ export async function admitAuthRequest(
           data: { admittedAt: [...active[index], new Date(now)] },
         });
       }
+      return pending.apply(now);
     }, { isolationLevel: "ReadCommitted" });
-    return { allowed: true, retryAfterSeconds: 0 };
   } catch (error) {
     if (error instanceof Throttled) {
       return { allowed: false, retryAfterSeconds: error.retryAfterSeconds };
