@@ -2,7 +2,15 @@ import Brand from "../brand";
 import AuthPreview from "./auth-preview";
 import styles from "./auth.module.css";
 
-export const metadata = { title: "Sign up or log in | CareerLift" };
+const title = "Sign up or log in | CareerLift";
+const description =
+  "Preview CareerLift’s sign-up, login and email code screens. Email sign-in is not connected yet.";
+
+export const metadata = {
+  title,
+  description,
+  openGraph: { title, description },
+};
 
 export default function AuthPage() {
   return (

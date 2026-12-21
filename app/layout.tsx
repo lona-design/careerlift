@@ -1,9 +1,14 @@
 import type { ReactNode } from "react";
 import "./home.css";
 
+const title = "CareerLift | CV and cover-letter coach";
+const description =
+  "A writing coach for Indian fresh graduates preparing their first job applications.";
+
 export const metadata = {
-  title: "CareerLift | CV and cover-letter coach",
-  description: "A writing coach for Indian fresh graduates preparing their first job applications.",
+  title,
+  description,
+  openGraph: { title, description },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

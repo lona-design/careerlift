@@ -2,7 +2,15 @@ import Brand from "../brand";
 import History from "./history";
 import styles from "./dashboard.module.css";
 
-export const metadata = { title: "Dashboard preview | CareerLift" };
+const title = "Dashboard preview | CareerLift";
+const description =
+  "Preview the CareerLift dashboard layout for CV and cover-letter coaching, including the message composer and chat history sidebar.";
+
+export const metadata = {
+  title,
+  description,
+  openGraph: { title, description },
+};
 
 // This preview is public. Require a server-side session before connecting private data.
 export default function DashboardPage() {
