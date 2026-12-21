@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const guides = {
   About: "CareerLift helps Indian fresh graduates describe their education, projects and skills in plain English. Every claim should come from your own experience.",
@@ -22,6 +22,7 @@ const examples = {
 
 export default function Home() {
   const [guide, setGuide] = useState<keyof typeof guides | null>(null);
+  const guideTrigger = useRef<HTMLButtonElement>(null);
   const [sample, setSample] = useState<keyof typeof examples>("CV");
 
   return (
@@ -36,6 +37,7 @@ export default function Home() {
         <nav aria-label="Main">
           {(["About", "Pricing", "FAQ", "Get started"] as const).map(item =>
             <button key={item} aria-expanded={guide === item}
+              ref={guide === item ? guideTrigger : null}
               onClick={() => setGuide(guide === item ? null : item)}>
               {item}{item === "Get started" && <span aria-hidden="true"> ↗</span>}
             </button>
@@ -46,7 +48,10 @@ export default function Home() {
         {guide && <aside>
           <strong>{guide}</strong>
           <p>{guides[guide]}</p>
-          <button aria-label="Close guide" onClick={() => setGuide(null)}>×</button>
+          <button aria-label="Close guide" onClick={() => {
+            guideTrigger.current?.focus();
+            setGuide(null);
+          }}>×</button>
         </aside>}
         <section className="hero">
           <small>For Indian fresh graduates</small>
