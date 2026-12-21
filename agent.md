@@ -1,0 +1,115 @@
+# CareerLift — Agent Instructions
+
+Status: Phase 1 documentation reconciled. Local findings are saved in docs/audit/workspace-test.md.
+Owner: Ananya Bhuyan.
+Budget: INR 0 of additional owner spending, explicitly required by the owner.
+
+## Layer 1 — What
+
+- Help build CareerLift, an English-language CV and cover-letter coach for Indian fresh graduates.
+- Read `docs/careerlift-prd-v0.3.md` for product requirements; do not duplicate its feature catalogue here.
+- Read `docs/audit/prd-debate.md` for review findings and unresolved decisions.
+- The PRD owns product scope and acceptance; this file owns agent behaviour and permissions.
+- The owner's latest explicit instructions control; preserve the confirmed decisions in PRD v0.3, including INR 0 spending.
+- Treat v0.3 as the current PRD. Only this version is present in the workspace.
+- Read docs/audit/conflict-audit.md and distinguish completed edits from pending local verification.
+- No application code or database schema during Phase 1.
+
+## Layer 2 — Who
+
+- The owner makes required product choices and writes assignment-owned prompts and explanations.
+- The owner supplies credentials privately, applies migrations, pushes Git and records the final demo.
+- The agent may inspect files, draft context, propose changes, create migration files and run authorised local checks.
+- The agent may commit to feature branches; never push or force-push.
+- Do not commit on main, apply migrations, reset the database or delete user work.
+- Never turn an unresolved proposal into an owner-approved decision.
+- Do not write the owner's expected test labels, observations, explanations or submission evidence as if they were hers.
+- Templates for evidence may have headings and empty rows; do not fill them with invented results.
+
+## Layer 3 — What exactly
+
+### Scope and money
+
+- Preserve the PRD's required stack and three-page scope.
+- Do not buy services, activate paid plans, add payment cards, top up balances or start auto-renewing trials.
+- Do not run a chargeable API call merely because a key is present.
+- Before any live provider test, establish that the account/model has usable free quota or authorised supplied credits with no owner charge.
+- If free access ends or cannot be confirmed, stop live calls and report the specific blocked requirement.
+- Keep required DeepSeek integration in scope; do not substitute a model without an explicit owner decision reflecting instructor acceptance.
+- Real integration evidence needs real provider execution. Test mocks must be clearly labelled and never presented as live AI evidence.
+- Do not deploy; the assignment's demo runs locally.
+
+### Skill triggers
+
+- Authentication, sessions or throttling: `.agents/skills/careerlift-authentication/skill.md`.
+- Prompts, classification, routing, streaming or quota: `.agents/skills/careerlift-ai-answers/skill.md`.
+- CV image upload, compression, validation or OCR: `.agents/skills/careerlift-cv-uploads/skill.md`.
+- Recording, conversion or transcription: `.agents/skills/careerlift-voice-input/skill.md`.
+- User data access, retention or deletion: `.agents/skills/careerlift-user-data-privacy/skill.md`.
+- All five saved skills cite v0.3. Their feature IDs and excerpts were verified locally.
+- Load each applicable skill and its cited PRD requirements before editing the corresponding feature.
+
+## Layer 4 — How
+
+### Setup and workflow
+
+- The owner reports Git or a GitHub repository is already set up; inspect status, branch and remote before creating anything.
+- npm is available. No lockfile was found. Follow an existing lockfile if present in the intended checkout, otherwise use npm as the proposed default and record the choice.
+- PostgreSQL tools were absent from the checked PATH. Verify availability before database setup and plan local PostgreSQL to avoid hosting charges.
+- Do not assume Docker, Node.js, npm or PostgreSQL is installed or running.
+- Current working preference is ChatGPT planning with Codex and VS Code; do not claim instructor approval for tooling substitution without evidence.
+- Each implementation step is at most one feature and 300 changed lines.
+- Count tracked and newly created text changes; split oversized work into smaller steps without hiding generated changes.
+- Before each step, name its PRD acceptance condition and the checks that will validate it.
+- Keep each phase on a feature branch, such as `feature/auth`; preserve small, meaningful commits.
+- Preserve existing user changes. Do not replace files or dependency locks without inspecting them.
+- Use the PRD's stack and dependencies explicitly required by the brief; ask before installing anything outside that set.
+- Pin the versions selected during scaffold work; verify official documentation when choosing current versions or model IDs.
+- Create migration files only. Give the owner the applicable migration command; do not execute it.
+
+### Server and credentials
+
+- All model calls, including classification, OCR and transcription, run on the server.
+- Never put API keys or session secrets in browser code, public environment variables, logs or screenshots.
+- Keep `.env` and credential variants ignored by Git; commit only placeholder configuration examples.
+- Validate server inputs and enforce server authorization for all private data and protected actions.
+- Keep actual session tokens, login codes, credentials and raw personal CV content out of diagnostic reports.
+- Required auth limits must be written here before auth implementation: request-code limit, verify-code limit, resend delay, code lifetime and session lifetime.
+- Those numeric values are currently unresolved. Do not silently pick or implement them.
+- The classifier default route and owner's rationale are currently unresolved; record both here before routing implementation.
+
+### Verification and reporting
+
+- Run checks relevant to the changed behaviour; tests must pass before calling a feature complete.
+- Report commands actually run and observed results; never describe unrun checks as passed.
+- Distinguish local mock tests, real integration tests and owner-recorded assignment evidence.
+- Live integration tests remain blocked unless the zero-spend provider checks above pass.
+- Verify owner-run migrations before asserting database-dependent functionality works.
+- Report changed files, acceptance checks, results and remaining blockers after each step.
+- Do not treat provider identity hidden in the UI as permission to omit real model identity from required stored evidence.
+- Do not raise the three-request daily allowance just to complete evidence faster.
+
+## Layer 5 — When and what if
+
+- Complete context-file reconciliation and save the actual local workspace test before scaffolding.
+- Resolve each feature's dependent decisions before implementing that feature; later API setup does not block independent local work.
+- Stop scaffolding after five failed attempts at the same blocker; report attempts and a concrete next action.
+- Stop dependent work when a required product decision, class requirement or credential is missing; continue independent authorised work.
+- On provider limits, follow the PRD's approved fallback rules only when the backup also meets the zero-spend restriction.
+- Ask for missing decisions using plain language; never request real secrets in chat.
+- Do not claim full assignment compliance while a required provider or evidence step is unverified.
+- Before submission, check tracked files for secrets and confirm evidence links/screenshots are present.
+- Hand the owner the final push and public-repository verification steps; never push on their behalf.
+
+## Reliability check
+
+- [x] Five layers; fewer than 150 lines; PRD referenced instead of copied.
+- [x] Migration, branch, push, dependency, server-call and step-size boundaries are explicit.
+- [x] INR 0 restriction is explicit and no-charge provider verification is required.
+- [x] Completion requires relevant tests and truthful reporting.
+- [ ] Numeric auth limits and classifier default/rationale await owner setup decisions.
+- [x] Five lean project skill files are drafted and their paths match the triggers above.
+- [x] PRD v0.3 and conflict-audit text are supplied; this agent draft now references v0.3.
+- [x] Verified skill citations and absence of older PRDs, updated the audit log and saved the local workspace test.
+- [ ] Gemini free-tier eligibility and no-owner-cost DeepSeek access remain unverified; the owner deferred API setup until integration.
+- [ ] This working draft is not approval to begin application coding.

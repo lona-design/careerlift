@@ -1,0 +1,67 @@
+---
+name: careerlift-ai-answers
+description: Implement or review CareerLift AI answers, classification, model routing, streaming, fallback, chat context and daily request limits.
+---
+
+# CareerLift AI Answers
+
+## PRD justification
+Source: docs/careerlift-prd-v0.3.md, F07.
+Exact excerpt: "invalid output or a response taking longer than five seconds uses the documented default"
+
+## Load when
+Working on AI prompts, classification, routing, streaming, fallback, token recording or daily limits.
+
+## Skip when
+Editing static content or styling that does not affect AI behaviour.
+
+## Steps
+1. Read root agent.md and PRD requirements F05–F10.
+2. Keep Phase 1 work limited to documentation.
+3. Preserve the owner's ₹0 budget. Do not activate billing or make chargeable calls.
+4. Verify usable free access before live API tests. A model listing alone does not prove availability.
+5. Keep Gemini and DeepSeek in scope. Do not silently substitute another provider or model.
+6. Obtain the owner's recruiter system prompt and classifier prompt.
+7. Obtain the owner's route settings, default route and explanation.
+8. Review these against the PRD without writing the owner's assignment explanations or expected test labels.
+9. Resolve relevant questions Q02–Q05 and Q09 before implementing dependent behaviour.
+10. Keep all classification and generation calls on the server.
+11. Accept exactly QUICK_FIX, CV_REWRITE or COVER_LETTER from the classifier.
+12. Use the agreed default route for invalid output or a classifier timeout exceeding five seconds.
+13. Apply the configured model, temperature and output-token limit for each route.
+14. Give both answer models the same owner-written system prompt.
+15. Include the current request exactly once, with at most nine preceding conversation messages.
+16. Keep the system prompt separate from that conversation-message limit.
+17. Never invent qualifications, employment, skills, grades or missing conversation facts.
+18. Refuse requests to fabricate experience and explain why in plain English.
+19. Stream answers and keep model identity hidden in the product UI.
+20. On primary failure, attempt one approved backup only if it also satisfies the ₹0 restriction.
+21. Mark incomplete answers clearly. Never silently join unfinished primary output with backup output.
+22. Save messages, classifier labels, actual model identity and truthful token usage.
+23. Resolve token attribution before implementation; never invent unavailable token counts.
+24. Enforce three successful assistance requests per user per IST calendar day.
+25. Reset the allowance at midnight Asia/Kolkata and show the reset time when blocked.
+26. Enforce the allowance on the server and prevent concurrent requests from exceeding it.
+27. Failed responses must not consume allowance; a backup belongs to the original request.
+28. Keep OCR, transcription, clarification and refusal accounting pending until their policies are resolved.
+29. Test default routing, backup failure, missing CV, dishonesty requests, context boundaries and daily limits.
+30. Label mock tests clearly. Do not present them as real integration evidence.
+31. Restore temporary failure-test changes after testing and report actual results.
+
+## Done checklist
+- [ ] Owner-written prompts and routing choices are present.
+- [ ] Relevant open decisions are resolved.
+- [ ] Live provider access is verified without owner spending.
+- [ ] Classification, timeout and fallback checks pass.
+- [ ] Streaming and truthful usage recording work.
+- [ ] Daily limits, reset and concurrent-request checks pass.
+- [ ] UI hides model identity while stored evidence records it.
+- [ ] No test results, labels or token counts are fabricated.
+
+## Short example
+Make the classifier return banana in a controlled test. Verify that the configured default route is used, record the observed result and remove the test override.
+
+## Pending decisions
+Free API access remains unverified and setup is deferred until integration.
+First-draft CV routing and clarification/refusal counting remain proposals.
+The owner must supply prompts, route choices and the default-route rationale.
