@@ -5,7 +5,8 @@ D13 approved on 21 December 2026 · ₹0 additional spending · Schema batch onl
 ## Task 1 validation update
 
 The owner approved adding Zod as an exact dependency. Zod 4.6.7 now validates the verification JSON and the logout session cookie. Logout needs no body. This covers F03's Zod requirement for both existing routes. Future authentication routes also require Zod.
-Browser verification remains blocked until trusted local client-IP handling is configured. The authenticated proxy requirements in `.env.example` still apply.
+For local development, run `npm run dev` and open `http://127.0.0.1:3000`. The loopback proxy authenticates the socket IP for auth requests to Next.js on 127.0.0.1 port 3001. Ctrl+C stops both. Local browser clients share the loopback IP limit.
+Keep an independent random 32-byte hex `AUTH_PROXY_KEY` in ignored `.env`. Use the browser origin above for `APP_ORIGIN` or leave it unset in development. Production still requires its own trusted proxy and HTTPS origin. This setup does not connect the Auth form or send codes.
 
 ## Approved requirements
 

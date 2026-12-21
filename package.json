@@ -3,13 +3,14 @@
   "private": true,
   "packageManager": "npm@11.20.0",
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "node --env-file=.env scripts/dev.mjs",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
     "db:check": "npm run db:generate && node --env-file=.env scripts/check-db.mjs",
+    "test:proxy": "node --test tests/dev-proxy.test.mjs",
     "test:auth": "node --test tests/auth.test.mjs",
     "test:rate-limit": "node --test tests/auth-rate-limit.test.mjs"
   },
