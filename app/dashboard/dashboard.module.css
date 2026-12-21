@@ -1,5 +1,5 @@
 .header { flex-direction: row; }
-.header a:last-child { font-size: .94rem; text-underline-offset: .22rem; }
+.header a:last-child { font: var(--label-medium); text-underline-offset: .22rem; }
 .workspace {
   display: grid;
   grid-template-columns: min(24%, 16rem) minmax(0, 1fr);
@@ -11,8 +11,8 @@
   padding: 2.5rem 1rem 2rem 0;
 }
 .sidebar .toggle { display: none; }
-.history h2 { margin: 0 0 1.2rem; font-size: 1.1rem; }
-.history p { font-size: .94rem; color: #555; }
+.history h2 { margin: 0 0 1.2rem; font: var(--title-small); }
+.history p { font: var(--body-small); color: #555; }
 .chat {
   margin: auto;
   padding: 4rem 0;
@@ -20,14 +20,16 @@
   text-align: center;
 }
 .chat h1 {
-  font-size: clamp(2.65rem, 5.6vw, 4.9rem);
+  font: var(--display-medium);
+  font-size: clamp(2rem, 5.4vw, var(--display-medium-size));
+  line-height: clamp(2.5rem, 6.5vw, var(--display-medium-line));
   margin: 1rem 0;
 }
 .chat p {
   max-width: 29rem;
   margin: auto;
   color: #484848;
-  line-height: 1.55;
+  font: var(--body-medium);
 }
 .composer {
   border: 1px solid #777;
@@ -36,7 +38,7 @@
   padding: 1.25rem;
   text-align: left;
 }
-.composer label { font-size: .9rem; font-weight: bold; }
+.composer label { font: var(--label-medium); }
 .composer textarea {
   display: block;
   margin: .65rem 0 1rem;
@@ -45,7 +47,7 @@
   border: 0;
   resize: none;
   background: white;
-  font: 1rem/1.5 Arial, sans-serif;
+  font: var(--body-medium);
 }
 .composer textarea::placeholder { color: #555; opacity: 1; }
 .composer :disabled { cursor: not-allowed; opacity: 1; }
@@ -56,7 +58,7 @@
   justify-content: center;
   gap: .45rem;
   padding: .7rem;
-  font-size: .9rem;
+  font: var(--label-medium);
   background: white;
   border: 1px solid #777;
   color: #555;
@@ -77,9 +79,9 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat .notice { max-width: none; font-size: .88rem; }
+.chat .notice { max-width: none; font: var(--body-small); }
 @media (max-width: 44rem) {
-  .header a:last-child { font-size: .85rem; }
+  .header .brand { font: var(--title-medium); }
   .workspace { display: block; min-height: auto; }
   .sidebar { padding: .5rem 0; border: none; border-bottom: 1px solid #ccc; }
   .sidebar .toggle {
@@ -90,14 +92,17 @@
     width: 100%;
     border-radius: .4rem;
     padding: .5rem;
-    font-size: 1rem;
-    font-weight: bold;
+    font: var(--label-large);
   }
-  .toggle span { font-size: 1.5rem; font-weight: normal; }
+  .toggle span { font: var(--title-large); }
   .toggle[aria-expanded="false"] + .history, .history h2 { display: none; }
   .history p { margin: .25rem .5rem .75rem; }
   .chat { width: 100%; padding: 3rem 0; }
-  .chat h1 { font-size: clamp(2rem, 9.5vw, 4rem); }
+  .chat h1 {
+    font: var(--display-small);
+    font-size: clamp(1.5rem, 7.4vw, var(--display-small-size));
+    line-height: clamp(2rem, 9vw, var(--display-small-line));
+  }
   .composer { padding: 1rem; margin-top: 2rem; }
 }
 @media (max-width: 22rem) {

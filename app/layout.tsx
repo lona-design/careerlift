@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./typography.css";
 import "./home.css";
 
 const title = "CareerLift | CV and cover-letter coach";
