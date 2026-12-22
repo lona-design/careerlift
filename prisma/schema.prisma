@@ -18,6 +18,7 @@ enum ChallengePurpose {
 enum RateOperation {
   REQUEST_CODE
   VERIFY_CODE
+  LOGOUT
 }
 
 enum RateScope {
@@ -54,7 +55,7 @@ model Session {
   @@index([userId])
 }
 
-// Signup and login share keys. Lock both scopes before counting and appending.
+// Signup and login share both scopes. LOGOUT uses only IP (enforced by SQL).
 model AuthRateLimit {
   operation     RateOperation
   scope         RateScope

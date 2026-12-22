@@ -93,6 +93,11 @@ Owner-approved on 21 December 2026 under PRD D12. Phase 3 implementation and tes
 - Owner-approved on 21 December 2026. Use User, EmailCodeChallenge, Session and AuthRateLimit. Use HMAC-SHA-256 for code digests and IP identifiers. Generate 32 random bytes per session token and store only its SHA-256 digest. Lock the challenge in a transaction for single-use verification.
 - See docs/audit/authentication-plan.md. Retention, cleanup and secret rotation remain pending.
 
+### Logout throttling (D14)
+
+- Owner-approved on 22 December 2026. Share one limit of 30 requests per IP per rolling 15 minutes across the logout API and Dashboard Server Action. Keep it separate from both D12 counters.
+- Revoke the session and clear the cookie even when over limit. After success, return HTTP 429 with `Retry-After` for over-limit API calls. The action redirects to `/auth` even over limit. Database errors must never signal success.
+
 ### Verification and reporting
 
 - Run checks relevant to the changed behaviour; tests must pass before calling a feature complete.

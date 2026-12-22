@@ -19,6 +19,13 @@ Keep an independent random 32-byte hex `AUTH_PROXY_KEY` in ignored `.env`. Use t
 - End sessions after 30 minutes idle or 8 hours from sign-in, whichever comes first. Logout invalidates the session immediately.
 - Trim inputs, lowercase names and emails, and validate every auth route with Zod. Protect Dashboard and private APIs server-side before connecting user data. Check ownership separately. Welcome email must not block signup.
 
+## Logout throttling · D14 approved 22 December 2026
+
+The logout API and Dashboard Server Action share one `AuthRateLimit` key per trusted IP using `LOGOUT`, `IP` and the existing HMAC identifier. Allow 30 requests per IP per rolling 15 minutes independently of D12. Never create a logout email counter.
+Over limit, still revoke the session and clear the cookie. After successful revocation the throttled API returns HTTP 429 with `Retry-After`. The action redirects to `/auth` on every successful logout. Database failures must never signal success.
+
+The [migration draft](../../prisma/migrations/20261222123304_logout_rate_limit/migration.sql) bounds storage only. The owner applies it. Trusted IP forwarding for the Dashboard action, rolling enforcement and tests remain pending. The existing two-scope limiter is only for D12.
+
 ## Approved storage · D13
 
 Use the existing local Prisma and PostgreSQL setup. The owner approved these four models and the storage approach. Follow [authentication](../../.agents/skills/careerlift-authentication/skill.md) and [privacy](../../.agents/skills/careerlift-user-data-privacy/skill.md). No chat, media or AI tables are needed.

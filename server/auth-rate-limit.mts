@@ -6,6 +6,7 @@ export type RateDecision =
   | { allowed: true; retryAfterSeconds: 0 }
   | { allowed: false; retryAfterSeconds: number };
 
+type CodeOperation = Extract<RateOperation, "REQUEST_CODE" | "VERIFY_CODE">;
 type Subject = Prisma.AuthRateLimitOperationScopeSubjectDigestCompoundUniqueInput;
 
 // Roll back even newly inserted empty rows when the other scope is full.
@@ -20,7 +21,7 @@ class Throttled extends Error {
 // No signup/login dimension: both flows and all resends share the operation's keys.
 // Issuance uses withAuthAdmission directly. Don't charge it twice.
 export async function admitAuthRequest(
-  db: PrismaClient, operation: RateOperation, email: string, ip: string,
+  db: PrismaClient, operation: CodeOperation, email: string, ip: string,
 ): Promise<RateDecision> {
   return withAuthAdmission<RateDecision>(db, operation, email, ip, async () => ({
     earliestMs: 0,
@@ -31,7 +32,7 @@ export async function admitAuthRequest(
 // Acquire any additional locks before reading the clock. Apply the change
 // and charge both scopes in the same transaction, or roll back all three.
 export async function withAuthAdmission<T>(
-  db: PrismaClient, operation: RateOperation, email: string, ip: string,
+  db: PrismaClient, operation: CodeOperation, email: string, ip: string,
   prepare: (tx: Prisma.TransactionClient) => Promise<{
     earliestMs: number;
     apply: (now: number) => Promise<T>;
