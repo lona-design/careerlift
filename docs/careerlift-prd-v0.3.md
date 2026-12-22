@@ -83,6 +83,7 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D12 | Ananya Bhuyan approved the complete Q07 authentication configuration on 21 December 2026. |
 | D13 | Ananya Bhuyan approved [authentication storage](audit/authentication-plan.md) on 21 December 2026. Use User, EmailCodeChallenge, Session and AuthRateLimit. Use HMAC-SHA-256 for code digests and IP identifiers. Generate 32 random bytes per session token and store only its SHA-256 digest. Lock the challenge in a transaction for single-use verification. |
 | D14 | On 22 December 2026 the owner approved one logout counter shared by the API and Dashboard Server Action, limited to 30 requests per IP per rolling 15 minutes, separate from code requests and verification. Always revoke the session and clear the cookie even when throttled. After success the over-limit API returns HTTP 429 with `Retry-After` and the action always redirects to `/auth`. Never report database failure as successful logout. |
+| D15 | The owner approved the [Conversation and Message schema](audit/chat-persistence-plan.md) on 22 December 2026. Each conversation belongs to one user. Each message inherits ownership through its conversation and has a unique position within it. This decision covers text storage only. |
 
 ### Approved authentication settings (Q07)
 

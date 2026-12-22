@@ -27,10 +27,11 @@ enum RateScope {
 }
 
 model User {
-  id       String    @id @default(uuid()) @db.Uuid
-  email    String    @unique
-  name     String
-  sessions Session[]
+  id            String         @id @default(uuid()) @db.Uuid
+  email         String         @unique
+  name          String
+  sessions      Session[]
+  conversations Conversation[]
 }
 
 // Signup can precede User creation. Replace the challenge ID on each issuance.
@@ -63,4 +64,32 @@ model AuthRateLimit {
   admittedAt    DateTime[]    @default([]) @db.Timestamptz(3)
 
   @@id([operation, scope, subjectDigest])
+}
+
+enum MessageRole {
+  user
+  assistant
+}
+
+model Conversation {
+  id        String    @id @default(uuid()) @db.Uuid
+  ownerId   String    @db.Uuid
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+  messages  Message[]
+
+  @@index([ownerId, deletedAt, createdAt, id])
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  position       Int
+  role           MessageRole
+  content        String
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([conversationId, position])
 }
