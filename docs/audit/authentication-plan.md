@@ -24,7 +24,7 @@ Keep an independent random 32-byte hex `AUTH_PROXY_KEY` in ignored `.env`. Use t
 The logout API and Dashboard Server Action share one `AuthRateLimit` key per trusted IP using `LOGOUT`, `IP` and the existing HMAC identifier. Allow 30 requests per IP per rolling 15 minutes independently of D12. Never create a logout email counter.
 Over limit, still revoke the session and clear the cookie. After successful revocation the throttled API returns HTTP 429 with `Retry-After`. The action redirects to `/auth` on every successful logout. Database failures must never signal success.
 
-The [migration draft](../../prisma/migrations/20261222123304_logout_rate_limit/migration.sql) bounds storage only. The owner applies it. Trusted IP forwarding for the Dashboard action, rolling enforcement and tests remain pending. The existing two-scope limiter is only for D12.
+The owner applied the [logout migration](../../prisma/migrations/20261222123304_logout_rate_limit/migration.sql). Both paths lock the same IP row and revoke in one transaction. A full window returns a delay without aborting revocation. The local proxy authenticates the socket IP for auth routes and Dashboard POST requests. Production must overwrite client identity headers on both paths using its own trusted proxy. The two-scope limiter remains exclusive to D12.
 
 ## Approved storage · D13
 

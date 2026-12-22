@@ -12,6 +12,9 @@ export const metadata = {
   openGraph: { title, description },
 };
 
+// Next.js copies the redirect target’s cache headers onto the logout action response.
+export const dynamic = "force-dynamic";
+
 export default function AuthPage() {
   return (
     <>

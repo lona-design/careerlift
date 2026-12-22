@@ -38,7 +38,8 @@ export function developmentProxy(port, key) {
       if (req.headers.upgrade?.toLowerCase() !== "websocket") return browser.destroy();
       headers.connection = "Upgrade";
       headers.upgrade = "websocket";
-    } else if (req.url.startsWith("/api/auth/")) {
+    } else if (req.url.startsWith("/api/auth/") ||
+        (req.method === "POST" && /^\/dashboard\/?(?:\?|$)/.test(req.url))) {
       headers["x-careerlift-client-ip"] = ip;
       headers["x-careerlift-proxy-key"] = key;
     }

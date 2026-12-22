@@ -43,9 +43,10 @@ const sample = String(42).padStart(6, "0");
 const issued = new Date("2026-01-01T00:00:00Z");
 const at = ms => new Date(issued.getTime() + ms);
 
-test("approved D12 limits and timing", () => {
+test("approved D12 and D14 limits and timing", () => {
   assert.deepEqual(auth.authSettings, {
     codeLifetimeMs: 300_000, resendDelayMs: 60_000, maxIncorrectAttempts: 5,
+    logout: { ip: 30 },
     rollingWindowMs: 900_000, requestCode: { email: 3, ip: 15 },
     verifyCode: { email: 10, ip: 50 }, sessionIdleMs: 1_800_000, sessionAbsoluteMs: 28_800_000,
   });

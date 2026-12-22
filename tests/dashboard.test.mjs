@@ -1,12 +1,14 @@
-// Run after npm run build. Only the synthetic user created below is modified.
+// Run after npm run build. Use synthetic users and isolated rate identifiers.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createHash, createHmac } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import pg from "pg";
+import { request } from "node:http";
+import { developmentProxy, host } from "../scripts/dev-proxy.mjs";
 
 const connectionString = parseEnv(readFileSync(".env", "utf8")).DATABASE_URL;
 if (!URL.canParse(connectionString)) throw new Error("Local test database required");
@@ -17,11 +19,11 @@ if (!["postgres:", "postgresql:"].includes(url.protocol) || url.search ||
   throw new Error("Expected the local CareerLift database");
 }
 
-async function dashboard(t, databaseUrl) {
+async function dashboard(t, databaseUrl, settings = {}) {
   const child = spawn(process.execPath, [
     "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "0",
   ], {
-    env: { ...process.env, DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { ...process.env, ...settings, DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1" },
     stdio: ["ignore", "pipe", "ignore"],
   });
   t.after(async () => {
@@ -99,4 +101,102 @@ test("unreachable database exposes only the session check failure", async t => {
   assert.ok(html.includes("check your session"));
   assert.ok(!html.includes("Upload CV") && !html.includes("Chat history"));
   assert.ok(!html.includes("ECONNREFUSED"));
+});
+
+async function logoutProxy(t, databaseUrl) {
+  const key = randomBytes(32).toString("hex");
+  const rate = randomBytes(32).toString("hex");
+  const origin = "https://127.0.0.1:3000";
+  const visit = await dashboard(t, databaseUrl, {
+    APP_ORIGIN: origin, AUTH_PROXY_KEY: key, AUTH_RATE_LIMIT_HMAC_KEY: rate,
+  });
+  const upstream = new URL((await visit()).response.url);
+  const proxy = developmentProxy(Number(upstream.port), key);
+  proxy.listen(0, host);
+  await once(proxy, "listening");
+  t.after(() => proxy.stop());
+
+  const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8"));
+  const action = Object.keys(manifest.node).find(id => manifest.node[id].exportedName === "logout");
+  assert.ok(action);
+  async function post(isAction, token) {
+    const headers = {
+      host: new URL(origin).host, origin,
+      "x-careerlift-client-ip": "192.0.2.7", "x-careerlift-proxy-key": "spoof",
+      "x-forwarded-for": "192.0.2.8", "x-real-ip": "192.0.2.9",
+    };
+    if (token) headers.cookie = "__Host-careerlift_session=" + token;
+    if (isAction) headers["next-action"] = action;
+    const req = request({
+      host, port: proxy.address().port, method: "POST", headers,
+      path: isAction ? "/dashboard?test=1" : "/api/auth/logout",
+    });
+    const pending = once(req, "response");
+    req.end(isAction ? "[null]" : "");
+    const [response] = await pending;
+    let body = "";
+    for await (const chunk of response) body += chunk;
+    assert.ok(!body.includes(key) && !body.includes(rate));
+    if (token) assert.ok(!body.includes(token));
+    assert.match(response.headers["cache-control"], /no-store/);
+    return { response, body };
+  }
+  return { visit, post, rate };
+}
+
+test("database outage through proxy never clears cookies or signals successful logout", async t => {
+  const { post } = await logoutProxy(t, "postgresql://127.0.0.1:1/unavailable");
+  for (const isAction of [false, true]) {
+    const { response, body } = await post(isAction, randomBytes(32).toString("base64url"));
+    assert.ok(!response.headers["set-cookie"] && !response.headers["x-action-redirect"]);
+    if (isAction) assert.ok(body.includes("Couldn’t log out"));
+    else assert.equal(response.statusCode, 503);
+    assert.ok(!body.includes("ECONNREFUSED"));
+  }
+});
+
+test("running proxy shares the socket counter across Dashboard action and API", async t => {
+  const { visit, post, rate } = await logoutProxy(t, connectionString);
+  async function logout(isAction, token) {
+    const { response } = await post(isAction, token);
+    assert.ok(response.headers["set-cookie"]?.some(value => value.includes("Max-Age=0")));
+    if (isAction) {
+      assert.equal(response.statusCode, 200);
+      assert.ok(response.headers["x-action-redirect"]?.startsWith("/auth;"));
+    }
+    return response;
+  }
+
+  const db = new pg.Client({ connectionString });
+  await db.connect();
+  t.after(() => db.end());
+  const id = randomUUID();
+  const digest = createHmac("sha256", rate).update(JSON.stringify(["IP", host])).digest();
+  const counter = `FROM "AuthRateLimit" WHERE operation='LOGOUT' AND scope='IP' AND "subjectDigest"=$1`;
+  assert.equal((await db.query("SELECT 1 " + counter, [digest])).rowCount, 0);
+  await db.query('INSERT INTO "User" (id, email, name) VALUES ($1, $2, $3)', [id, id + "@example.invalid", "test"]);
+  try {
+    for (let i = 0; i < 29; i++) assert.equal((await logout(false)).statusCode, 204);
+    for (const isAction of [true, false, true]) {
+      const token = randomBytes(32).toString("base64url");
+      await db.query('INSERT INTO "Session" ("userId", "tokenDigest") VALUES ($1, $2)',
+        [id, createHash("sha256").update(token).digest()]);
+      assert.equal((await visit(token)).response.status, 200);
+      const result = await logout(isAction, token);
+      if (!isAction) {
+        assert.equal(result.statusCode, 429);
+        assert.ok(Number(result.headers["retry-after"]) > 0);
+      }
+      checkBlocked(await visit(token));
+      const { rows } = await db.query('SELECT cardinality("admittedAt") AS n ' + counter, [digest]);
+      assert.equal(rows[0].n, 30);
+    }
+  } finally {
+    await db.query("DELETE " + counter, [digest]);
+    await db.query('DELETE FROM "Session" WHERE "userId"=$1', [id]);
+    await db.query('DELETE FROM "User" WHERE id=$1', [id]);
+    assert.equal((await db.query("SELECT 1 " + counter, [digest])).rowCount, 0);
+    assert.equal((await db.query('SELECT 1 FROM "Session" WHERE "userId"=$1', [id])).rowCount, 0);
+    assert.equal((await db.query('SELECT 1 FROM "User" WHERE id=$1', [id])).rowCount, 0);
+  }
 });

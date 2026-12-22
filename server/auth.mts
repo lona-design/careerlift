@@ -7,7 +7,7 @@ export { normalizeEmail };
 
 const minute = 60_000;
 
-// PRD D12. Both operations share their limits across signup and login.
+// D12 code limits span signup and login. D14 logout shares only the window duration.
 export const authSettings = {
   codeLifetimeMs: 5 * minute,
   resendDelayMs: minute,
@@ -15,6 +15,7 @@ export const authSettings = {
   rollingWindowMs: 15 * minute,
   requestCode: { email: 3, ip: 15 },
   verifyCode: { email: 10, ip: 50 },
+  logout: { ip: 30 },
   sessionIdleMs: 30 * minute,
   sessionAbsoluteMs: 8 * 60 * minute,
 } as const;

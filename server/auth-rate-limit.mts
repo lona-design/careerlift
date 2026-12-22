@@ -9,6 +9,35 @@ export type RateDecision =
 type CodeOperation = Extract<RateOperation, "REQUEST_CODE" | "VERIFY_CODE">;
 type Subject = Prisma.AuthRateLimitOperationScopeSubjectDigestCompoundUniqueInput;
 
+async function lockHistory(tx: Prisma.TransactionClient, subject: Subject) {
+  await tx.authRateLimit.createMany({ data: [subject], skipDuplicates: true });
+  const [row] = await tx.$queryRaw<{ admittedAt: Date[] }[]>`
+    SELECT "admittedAt" FROM "AuthRateLimit"
+    WHERE "operation" = ${subject.operation}::"RateOperation"
+      AND "scope" = ${subject.scope}::"RateScope"
+      AND "subjectDigest" = ${subject.subjectDigest}
+    FOR UPDATE`;
+  return row.admittedAt;
+}
+
+// D14 returns a delay instead of throwing so revocation can still commit.
+export async function countLogout(tx: Prisma.TransactionClient, ip: string) {
+  const subject: Subject = { operation: "LOGOUT", scope: "IP", subjectDigest: ipIdentifier(ip) };
+  const events = await lockHistory(tx, subject);
+  const now = Date.now();
+  const cutoff = now - authSettings.rollingWindowMs;
+  const recent = events.filter(event => event.getTime() > cutoff && event.getTime() <= now);
+  if (recent.length >= authSettings.logout.ip) {
+    const oldest = Math.min(...recent.map(event => event.getTime()));
+    return Math.ceil((oldest - cutoff) / 1000);
+  }
+  await tx.authRateLimit.update({
+    where: { operation_scope_subjectDigest: subject },
+    data: { admittedAt: [...recent, new Date(now)] },
+  });
+  return 0;
+}
+
 // Roll back even newly inserted empty rows when the other scope is full.
 class Throttled extends Error {
   readonly retryAfterSeconds: number;
@@ -49,14 +78,7 @@ export async function withAuthAdmission<T>(
       const histories: Date[][] = [];
       // Always acquire EMAIL before IP, including when the keys don't exist yet.
       for (const subject of subjects) {
-        await tx.authRateLimit.createMany({ data: [subject], skipDuplicates: true });
-        const [row] = await tx.$queryRaw<{ admittedAt: Date[] }[]>`
-          SELECT "admittedAt" FROM "AuthRateLimit"
-          WHERE "operation" = ${operation}::"RateOperation"
-            AND "scope" = ${subject.scope}::"RateScope"
-            AND "subjectDigest" = ${subject.subjectDigest}
-          FOR UPDATE`;
-        histories.push(row.admittedAt);
+        histories.push(await lockHistory(tx, subject));
       }
 
       const pending = await prepare(tx);

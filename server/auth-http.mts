@@ -24,7 +24,7 @@ export function empty(status: number) {
 const maxBytes = 4096;
 
 // Only a proxy that overwrites both headers may assert the socket peer IP.
-function clientIP(headers: Headers) {
+export function clientIP(headers: Headers) {
   const key = process.env.AUTH_PROXY_KEY;
   const supplied = headers.get("x-careerlift-proxy-key");
   const ip = headers.get("x-careerlift-client-ip");

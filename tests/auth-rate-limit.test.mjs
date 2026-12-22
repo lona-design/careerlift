@@ -572,6 +572,7 @@ const productionName = "__Host-careerlift_session";
 function routeFixture(t, development = false) {
   const original = process.env;
   process.env = { ...original, DATABASE_URL: connectionString };
+  process.env.AUTH_PROXY_KEY = randomBytes(32).toString("hex");
   process.env.NODE_ENV = development ? "development" : "production";
   if (development) delete process.env.APP_ORIGIN;
   else process.env.APP_ORIGIN = productionOrigin;
@@ -583,7 +584,11 @@ function routeFixture(t, development = false) {
 }
 
 function logoutRequest(token, origin = productionOrigin, extra = {}) {
-  const headers = new Headers(extra);
+  const headers = new Headers({
+    "X-CareerLift-Proxy-Key": process.env.AUTH_PROXY_KEY,
+    "X-CareerLift-Client-IP": ip(1),
+    ...extra,
+  });
   if (origin) headers.set("Origin", origin);
   const name = process.env.NODE_ENV === "development" ? "careerlift_session" : productionName;
   if (token) headers.set("Cookie", name + "=" + token);
@@ -654,6 +659,45 @@ test("logout safely clears missing, malformed and unknown cookies", async t => {
   assert.equal(await f.sessionCount(), 1);
 });
 
+test("logout fails closed without authenticated socket identity", async t => {
+  routeFixture(t);
+  const f = await sessionFixture(t);
+  checkResponse(await POST(logoutRequest(f.token, productionOrigin, {
+    "X-CareerLift-Proxy-Key": randomBytes(32).toString("hex"),
+    "X-Forwarded-For": ip(2),
+  })), 503);
+  assert.equal(await f.sessionCount(), 1);
+  assert.deepEqual(await f.counts("LOGOUT"), { EMAIL: 0, IP: 0 });
+});
+
+test("concurrent logout counts only 30 per IP and still revokes over limit", async t => {
+  routeFixture(t);
+  const f = await sessionFixture(t);
+  const before = await Promise.all([f.counts(request), f.counts(verify)]);
+  const results = await Promise.all(Array.from({ length: 33 }, () => POST(logoutRequest())));
+  assert.equal(results.filter(r => r.status === 204).length, 30);
+  assert.equal(results.filter(r => r.status === 429).length, 3);
+  assert.deepEqual(await f.counts("LOGOUT"), { EMAIL: 0, IP: 30 });
+  checkResponse(await POST(logoutRequest(undefined, productionOrigin, {
+    "X-CareerLift-Client-IP": ip(2),
+  })), 204);
+
+  f.at(windowMs - 1001);
+  const result = await POST(logoutRequest(f.token));
+  assert.equal(result.status, 429);
+  assert.equal(result.headers.get("retry-after"), "2");
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.equal(result.cookies.get(productionName).maxAge, 0);
+  assert.equal(await f.sessionCount(), 0);
+  assert.equal(await f.validate(), null);
+  f.at(windowMs - 1);
+  assert.equal((await POST(logoutRequest())).headers.get("retry-after"), "1");
+  f.at(windowMs);
+  checkResponse(await POST(logoutRequest()), 204);
+  assert.deepEqual(await f.counts("LOGOUT"), { EMAIL: 0, IP: 2 });
+  assert.deepEqual(await Promise.all([f.counts(request), f.counts(verify)]), before);
+});
+
 test("logout rejects missing and foreign origins despite spoofed proxy headers", async t => {
   routeFixture(t);
   const f = await sessionFixture(t);
@@ -693,6 +737,7 @@ test("failed session deletion returns 503 without clearing the cookie and allows
   });
   const request = logoutRequest(f.token);
   checkResponse(await POST(request), 503);
+  assert.deepEqual(await f.counts("LOGOUT"), { EMAIL: 0, IP: 0 });
   assert.equal(await f.sessionCount(), 1);
   globalThis.careerLiftDb = db;
   checkResponse(await POST(request), 204);

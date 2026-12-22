@@ -39,7 +39,7 @@ export async function validateSession(db: PrismaClient, token: unknown) {
   }, { isolationLevel: "ReadCommitted" });
 }
 
-export async function logoutSession(db: PrismaClient, token: unknown) {
+export async function logoutSession(db: Pick<PrismaClient, "session">, token: unknown) {
   const tokenDigest = tokenKey(token);
   if (!tokenDigest) return;
   await db.session.deleteMany({ where: { tokenDigest } });
