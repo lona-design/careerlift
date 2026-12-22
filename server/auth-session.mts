@@ -1,5 +1,5 @@
 import "server-only";
-import type { PrismaClient, Session } from "../generated/prisma/client.mts";
+import type { Prisma, PrismaClient, Session } from "../generated/prisma/client.mts";
 import { digestSessionToken, isExpired, sessionExpiresAt } from "./auth.mts";
 
 type SessionState = Pick<Session, "userId" | "issuedAt" | "lastActiveAt">;
@@ -12,6 +12,15 @@ function tokenKey(token: unknown) {
 }
 
 export async function validateSession(db: PrismaClient, token: unknown) {
+  return withValidatedSession(db, token, async (_tx, userId) => ({ userId }));
+}
+
+// Keep the session row locked through the authorized database operation.
+// Callers must keep this transaction short and never perform network I/O here.
+export async function withValidatedSession<T>(
+  db: PrismaClient, token: unknown,
+  run: (tx: Prisma.TransactionClient, userId: string) => Promise<T>,
+) {
   const tokenDigest = tokenKey(token);
   if (!tokenDigest) return null;
 
@@ -35,7 +44,7 @@ export async function validateSession(db: PrismaClient, token: unknown) {
         select: { userId: true },
       });
     }
-    return { userId };
+    return run(tx, userId);
   }, { isolationLevel: "ReadCommitted" });
 }
 
