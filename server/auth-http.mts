@@ -2,8 +2,9 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { z } from "zod";
-import { normalizeEmail } from "./auth.mts";
 import { NextResponse } from "next/server.js";
+
+export { authEmail } from "../shared/email.mts";
 
 export function trustedOrigin() {
   const development = process.env.NODE_ENV === "development";
@@ -21,14 +22,6 @@ export function empty(status: number) {
 }
 
 const maxBytes = 4096;
-
-const email = z.email({ pattern: z.regexes.html5Email }).max(254).refine(address => {
-  const [local, domain] = address.split("@");
-  return local.length <= 64 && !local.startsWith(".") && !local.endsWith(".") &&
-    !local.includes("..") && domain?.includes(".");
-});
-
-export const authEmail = z.string().transform(normalizeEmail).pipe(email);
 
 // Only a proxy that overwrites both headers may assert the socket peer IP.
 function clientIP(headers: Headers) {

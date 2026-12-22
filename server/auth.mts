@@ -1,6 +1,9 @@
 import "server-only";
 import crypto from "node:crypto";
 import { isIP } from "node:net";
+import { normalizeEmail } from "../shared/email.mts";
+
+export { normalizeEmail };
 
 const minute = 60_000;
 
@@ -36,10 +39,6 @@ function hmacKey(kind: "code" | "rate") {
 
 export function generateCode(): string {
   return crypto.randomInt(1_000_000).toString().padStart(6, "0");
-}
-
-export function normalizeEmail(email: string) {
-  return email.trim().toLowerCase();
 }
 
 export function digestCode({ challengeId, purpose, email }: Challenge, code: string) {

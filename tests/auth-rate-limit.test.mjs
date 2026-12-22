@@ -748,7 +748,8 @@ test("verify rejects malformed, oversized and non-JSON input before admission", 
     checkResponse(await f.send({ ...f.input, [name]: [] }), 400);
   }
   for (const patch of [
-    { email: "invalid" }, { email: "a..b@example.invalid" }, { purpose: "OTHER" },
+    { email: "invalid" }, { email: "a..b@example.invalid" }, { email: "@example.invalid" },
+    { email: "grad@" }, { purpose: "OTHER" },
     { challengeId: "invalid" }, { code: 123456 }, { code: "12345" },
     { code: "12345a" }, { code: " 012345 " }, { ip: ip(2) },
   ]) {
@@ -854,6 +855,11 @@ async function requestFixture(t) {
 
 test("request-code validates JSON, identity and configuration before issuance", async t => {
   const f = await requestFixture(t);
+  for (const email of [" A..B@example.invalid ", "grad@", "@example.invalid", "grad@example"]) {
+    for (const identity of [f.input, f.login]) {
+      checkResponse(await f.send({ ...identity, email }), 400);
+    }
+  }
   for (const patch of [{ name: " " }, { name: undefined }, { email: "bad" }, { purpose: "OTHER" }]) {
     checkResponse(await f.send({ ...f.input, ...patch }), 400);
   }

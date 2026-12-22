@@ -2,6 +2,25 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { registerHooks } from "node:module";
+import { authEmail } from "../shared/email.mts";
+
+test("shared email schema normalizes before checking valid addresses", () => {
+  assert.equal(authEmail.parse(" \tGrad.Name+CV@Example.ORG  "), "grad.name+cv@example.org");
+  assert.equal(authEmail.parse("A@careers.example.in"), "a@careers.example.in");
+  const longestLocal = "a".repeat(64) + "@example.org";
+  assert.equal(authEmail.parse(longestLocal), longestLocal);
+  assert.equal(authEmail.safeParse("a" + longestLocal).success, false);
+});
+
+test("shared email schema rejects missing parts, invalid dots and internal spaces", () => {
+  for (const value of [
+    "", "  ", "@example.org", "grad@", "grad.example.org", "grad@example",
+    "a..b@example.org", ".grad@example.org", "grad.@example.org",
+    "grad@example..org", "first last@example.org",
+  ]) {
+    assert.equal(authEmail.safeParse(value).success, false, value);
+  }
+});
 
 // The Node test runner has no Next.js resolver. Only the framework marker
 // needs a stand-in here. The helper code and Node crypto run unchanged.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { authEmail, normalizeEmail } from "../../shared/email.mts";
 import styles from "./auth.module.css";
 
 const fields = {
@@ -13,7 +14,7 @@ type Field = keyof typeof fields;
 
 function validate(field: Field, text: string) {
   if (field === "name" && (!text.trim() || /\p{Cc}/u.test(text.trim()))) return "Enter your name.";
-  if (field === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.trim()))
+  if (field === "email" && !authEmail.safeParse(text).success)
     return "Enter an email address like name@example.com.";
   if (field === "code" && !/^\d{6}$/.test(text)) return "Enter exactly six digits.";
   return "";
@@ -45,7 +46,8 @@ function AuthField({ field, first, value, update }: {
         onChange={event => update(event.target.value)}
         onBlur={() => {
           setTouched(true);
-          if (!code) update(value.trim().toLowerCase());
+          if (field === "email") update(normalizeEmail(value));
+          if (field === "name") update(value.trim().toLowerCase());
         }}
         aria-invalid={!!error}
         aria-describedby={field + "-error"}
@@ -119,7 +121,7 @@ export default function AuthForm() {
     setPending(operation);
     setError("");
     setThrottled(null);
-    const identity = { email: email.trim().toLowerCase(), purpose: signup ? "SIGNUP" : "LOGIN" };
+    const identity = { email: normalizeEmail(email), purpose: signup ? "SIGNUP" : "LOGIN" };
     const body = verifying
       ? { ...identity, code, challengeId: challenge?.challengeId }
       : { ...identity, name: signup ? name.trim().toLowerCase() : undefined };
