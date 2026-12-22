@@ -132,5 +132,5 @@ Owner-approved on 21 December 2026 under PRD D12. Local checks covered the appro
 - [x] Five lean project skill files are drafted and their paths match the triggers above.
 - [x] PRD v0.3 and conflict-audit text are supplied; this agent draft now references v0.3.
 - [x] Verified skill citations and absence of older PRDs, updated the audit log and saved the local workspace test.
-- [ ] A second free model and instructor acceptance remain pending. Only `gemini-3.5-flash-lite` returned text in a free-tier diagnostic.
+- [ ] Gemini Flash-Lite and Liquid LFM3 returned text in separate free diagnostics. Instructor acceptance of the substitution and live adapter verification remain pending.
 - [ ] Q10 tooling acceptance, four Q11 classroom ARIA requirements and production proxy configuration remain open.

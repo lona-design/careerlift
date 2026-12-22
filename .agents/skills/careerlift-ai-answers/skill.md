@@ -20,7 +20,7 @@ Editing static content or styling that does not affect AI behaviour.
 2. Keep Phase 1 work limited to documentation.
 3. Keep total API spending at $0.00 (₹0). Do not activate billing or make chargeable calls.
 4. Verify usable free access before live API tests. A model listing alone does not prove availability.
-5. Use only `gemini-3.5-flash-lite` in the current adapter. DeepSeek is disabled. Never use its existing balance. Do not silently substitute another provider or model.
+5. Use only `gemini-3.5-flash-lite` in the Gemini adapter and `liquid/lfm-3-1.7b:free` through Liquid alone in the D17 OpenRouter adapter. DeepSeek and its balance remain disabled. Never silently switch models.
 6. Obtain the owner's recruiter system prompt and classifier prompt.
 7. Obtain the owner's route settings, default route and explanation.
 8. Review these against the PRD without writing the owner's assignment explanations or expected test labels.
@@ -66,6 +66,8 @@ Make the classifier return banana in a controlled test. Verify that the configur
 - The owner approved `@google/genai`, pinned to `3.12.0`. Adapter tests used a mocked transport. Live adapter integration remains unverified.
 - `gemini-3.8-flash` remains disabled and unverified after two HTTP 503 responses.
 - The owner approved replacing DeepSeek with another free model. Instructor acceptance of the substitution remains pending.
+- The owner reported a complete $0.00 Liquid diagnostic with 689 output tokens including 680 reasoning tokens. The adapter has mocked coverage only. Broader coaching quality remains unverified.
+- Keep D17 price caps at zero, preserve privacy settings and disable retries and fallbacks. Never log or save reasoning content. Review provider retention before sending personal data.
 - Owner-executed full suite: `node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs` passed 109 tests with zero failures, cancellations or skips.
 
 ## Pending decisions

@@ -85,6 +85,7 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D14 | On 22 December 2026 the owner approved one logout counter shared by the API and Dashboard Server Action, limited to 30 requests per IP per rolling 15 minutes, separate from code requests and verification. Always revoke the session and clear the cookie even when throttled. After success the over-limit API returns HTTP 429 with `Retry-After` and the action always redirects to `/auth`. Never report database failure as successful logout. |
 | D15 | The owner approved the [Conversation and Message schema](audit/chat-persistence-plan.md) on 22 December 2026. Each conversation belongs to one user. Each message inherits ownership through its conversation and has a unique position within it. This decision covers text storage only. |
 | D16 | The owner approved logical deletion for one conversation or all personal chat history. Require explicit confirmation for the chosen scope. Mark only active conversations owned by the authenticated user with `deletedAt`. Immediately exclude them from listing, reading, appending and AI context retrieval on commit. Physical erasure, retention, backups and automatic cleanup remain open under Q06. |
+| D17 | The owner selected `liquid/lfm-3-1.7b:free` via OpenRouter for a separate server-only native fetch adapter. Restrict requests to Liquid with zero price ceilings, mandatory reasoning within 1,024 output tokens, a 20-second timeout and no retries or fallbacks. Preserve privacy settings. Q02 routing remains open. |
 
 ### Approved authentication settings (Q07)
 
@@ -138,7 +139,11 @@ Run locally; no hosting or domain purchase is needed for the assignment's local 
 
 Total API spending must stay at $0.00 (₹0). DeepSeek is disabled, including use of its existing balance. The owner approved replacing DeepSeek with another free model. Instructor acceptance and final model choices remain pending. Verify usable free quota before live calls. Never enable billing or use paid fallback.
 
-A prior free-tier diagnostic returned HTTP 200 and text for `gemini-3.5-flash-lite`. Two attempts with `gemini-3.8-flash` returned HTTP 503, so it remains unverified and disabled. Only Flash-Lite is enabled in the adapter. Its 1,024-token output cap and 20-second timeout are provisional adapter limits. SDK tests use mocks. Coaching quality, routing, fallback and token accounting remain open.
+A prior free-tier diagnostic returned HTTP 200 and text for `gemini-3.5-flash-lite`. Two attempts with `gemini-3.8-flash` returned HTTP 503, so it remains unverified and disabled. Only Flash-Lite is enabled in the Gemini adapter. Its 1,024-token output cap and 20-second timeout are provisional adapter limits. SDK tests use mocks. Coaching quality, routing, fallback and token accounting remain open.
+
+The owner reported one successful Liquid diagnostic using the saved recruiter prompt and a synthetic CV sentence. HTTP 200, finish reason `stop`, 5.114 seconds, 301 input tokens and 689 output tokens including 680 reasoning tokens, reported cost $0.00. The answer preserved the facts in this example. The new adapter has mocked coverage only. Live adapter integration, broader coaching quality and instructor acceptance remain unverified.
+
+Use the [OpenRouter routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) to cap prompt, completion and request prices at zero. Only visible text may be returned as the answer. The completion count includes reasoning. Keep missing usage unknown. Review [Liquid endpoint data handling](https://openrouter.ai/liquid/lfm-3-1.7b%3Afree) before sending personal content. Prompts and answers may be retained for training.
 
 ### Route settings — owner completion required
 
