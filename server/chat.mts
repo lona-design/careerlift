@@ -6,6 +6,7 @@ import type { Prisma } from "../generated/prisma/client.mts";
 import { withValidatedSession } from "./auth-session.mts";
 import { database } from "./db.mts";
 import { requestAnswer } from "./ai-context.mts";
+import { plainAssistantText } from "./assistant-text.mts";
 import { openrouter, OpenRouterError, model } from "./openrouter.mts";
 
 const conversationFields = { id: true, createdAt: true };
@@ -164,6 +165,7 @@ function append(token: unknown, input: Draft, role: "user" | "assistant", id: st
     const parsed = draft.safeParse(input);
     if (!parsed.success || !z.uuid().safeParse(id).success) throw new ChatError("Invalid message.");
     const { conversationId, content } = parsed.data;
+    const storedText = role === "assistant" ? plainAssistantText(content) : content;
 
     await lockActiveChat(tx, ownerId, conversationId);
     const last = await tx.message.findFirst({
@@ -171,7 +173,7 @@ function append(token: unknown, input: Draft, role: "user" | "assistant", id: st
     });
     const position = (last?.position ?? 0) + 1;
     const inserted = await tx.message.createManyAndReturn({
-      data: [{ id, conversationId, position, role, content }],
+      data: [{ id, conversationId, position, role, content: storedText }],
       select: messageFields,
       skipDuplicates: true,
     });
@@ -293,6 +295,7 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
   try {
     const answer = await requestAnswer(openrouter, { history, current });
     result = answer;
+    const visibleText = plainAssistantText(answer.text);
 
     // Only the adapter's complete visible answer crosses the persistence boundary.
     const committed = await authorized(token, async (tx, ownerId) => {
@@ -309,7 +312,7 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
         select: { id: true },
       });
       const reply = await tx.message.create({
-        data: { conversationId, position: position + 1, role: "assistant", content: answer.text },
+        data: { conversationId, position: position + 1, role: "assistant", content: visibleText },
         select: messageFields,
       });
       await finish(tx, attempt.id, answer, true);

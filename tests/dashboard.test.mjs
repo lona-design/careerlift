@@ -5,10 +5,12 @@ import { spawn } from "node:child_process";
 import { randomBytes, randomUUID, createHash, createHmac } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { parseEnv } from "node:util";
 import pg from "pg";
 import { request } from "node:http";
 import { developmentProxy, host } from "../scripts/dev-proxy.mjs";
+import { observedReply, expectedReply } from "./fixtures/college-event.mjs";
 
 const connectionString = parseEnv(readFileSync(".env", "utf8")).DATABASE_URL;
 if (!URL.canParse(connectionString)) throw new Error("Local test database required");
@@ -56,6 +58,64 @@ function checkBlocked({ response, html }) {
   assert.equal(response.headers.get("location"), "/auth");
   assert.ok(!html.includes("Upload CV"));
 }
+
+test("the Dashboard displays exactly the saved plain reply and untouched user message", async t => {
+  const visit = await dashboard(t, connectionString);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "server-only") return { url: "data:text/javascript,", shortCircuit: true };
+      return next(specifier, context);
+    },
+  });
+  const { database } = await import("../server/db.mts");
+  const { createConversation, sendMessage, appendAssistantMessage } = await import("../server/chat.mts");
+  hooks.deregister();
+  const original = process.env;
+  process.env = { ...original, DATABASE_URL: connectionString, OPENROUTER_API_KEY: "synthetic-key" };
+  t.after(() => { process.env = original; });
+  const db = database();
+  const ownerId = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const tokenDigest = createHash("sha256").update(token).digest();
+  t.after(async () => {
+    const cleanup = [
+      [db.generationAttempt, { ownerId }], [db.chatRequest, { ownerId }],
+      [db.message, { conversation: { ownerId } }], [db.conversation, { ownerId }],
+      [db.session, { userId: ownerId }], [db.user, { id: ownerId }],
+    ];
+    try {
+      for (const [table, where] of cleanup) {
+        await table.deleteMany({ where });
+        assert.equal(await table.count({ where }), 0);
+      }
+    } finally {
+      await db.$disconnect();
+    }
+  });
+  await db.user.create({ data: { id: ownerId, email: ownerId + "@example.invalid", name: "test" } });
+  await db.session.create({ data: { userId: ownerId, tokenDigest } });
+  const { id: conversationId } = await createConversation(token);
+  const content = "I **helped** organise a college event.";
+  const transport = t.mock.method(globalThis, "fetch", async () => Response.json({
+    model: "liquid/lfm-3-1.7b:free", provider: "Liquid",
+    choices: [{ finish_reason: "stop", message: { role: "assistant", content: observedReply } }],
+  }));
+  const answer = await sendMessage(token, {
+    conversationId, content, acknowledged: true, reviewedThrough: null,
+  }, randomUUID());
+  assert.equal(transport.mock.callCount(), 1);
+  transport.mock.restore();
+  const saved = await db.message.findMany({ where: { conversationId }, orderBy: { position: "asc" } });
+  assert.equal(saved[0].content, content);
+  assert.equal(saved[1].content, expectedReply);
+  assert.equal(answer.content, saved[1].content);
+  const { response, html } = await visit(token, "?chat=" + conversationId);
+  assert.equal(response.status, 200);
+  assert.ok(html.includes("<p>" + saved[0].content + "</p>"));
+  assert.ok(html.includes("<p>" + saved[1].content + "</p>"));
+  const appended = await appendAssistantMessage(token, { conversationId, content: "**Example**" });
+  assert.equal(appended.content, "Example");
+});
 
 test("Dashboard checks every session and prevents shared caching", async t => {
   const visit = await dashboard(t, connectionString);

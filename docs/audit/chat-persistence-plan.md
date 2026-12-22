@@ -93,9 +93,13 @@ The Dashboard shows a database snapshot on load, return to the tab, submission a
 
 **Application check.** The [Dashboard prompt regression](../../tests/dashboard-prompt.test.mjs) exercises the Server Action through the OpenRouter adapter with in-memory storage and mocked HTTP. It checks the first request and a follow-up against the [saved recruiter prompt](../prompts/recruiter-system-prompt.txt). The prompt is the first and only system message, with unchanged text. The Dashboard displays visible answer text directly. This verifies request construction, without establishing live model quality or how the provider processed the earlier requests.
 
-**Owner-approved, AI-assisted prompt revision.** The owner approved the following AI-assisted addition. It was appended to the saved recruiter prompt with all existing instructions preserved. Live response quality with this revision remains unverified.
+**Owner-approved, AI-assisted prompt revision.** The owner approved the following AI-assisted addition. It was appended to the saved recruiter prompt with all existing instructions preserved.
 
 > Use plain text only. Do not use Markdown or asterisks. Preserve valid British and Indian English spellings such as ‘organise’. Keep the same level of responsibility in every alternative. If someone helped, do not imply they planned, coordinated or led the work unless they said so. Before explaining an edit, compare the original and revision. Describe only changes you actually made. If the original is correct, say so and label any stylistic suggestion as optional.
+
+**Owner-reported third reply.** After the prompt revision the owner received a third successful synthetic reply and saw 3/3 used. The owner reported that the reply kept the original facts and British spelling but still used Markdown emphasis. There is no live evidence here of a fourth-request rejection or persistence after refresh.
+
+**Formatting regression.** The [synthetic reply fixture](../../tests/fixtures/college-event.mjs) preserves the observed text and line breaks. New assistant messages lose paired emphasis delimiters before storage. The Dashboard renders the saved text directly. User messages and existing records stay unchanged. A mocked generation with isolated local storage verified that the returned, saved and rendered reply matched. This check covers formatting only. It cannot establish factual accuracy or broader coaching quality.
 
 ### Broader checks for later batches
 
