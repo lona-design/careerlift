@@ -86,7 +86,15 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D15 | The owner approved the [Conversation and Message schema](audit/chat-persistence-plan.md) on 22 December 2026. Each conversation belongs to one user. Each message inherits ownership through its conversation and has a unique position within it. This decision covers text storage only. |
 | D16 | The owner approved logical deletion for one conversation or all personal chat history. Require explicit confirmation for the chosen scope. Mark only active conversations owned by the authenticated user with `deletedAt`. Immediately exclude them from listing, reading, appending and AI context retrieval on commit. Physical erasure, retention, backups and automatic cleanup remain open under Q06. |
 | D17 | The owner selected `liquid/lfm-3-1.7b:free` via OpenRouter for a separate server-only native fetch adapter. Restrict requests to Liquid with zero price ceilings, mandatory reasoning within 1,024 output tokens, a 20-second timeout and no retries or fallbacks. Preserve privacy settings. Q02 routing remains open. |
-| D18 | Owner-approved Q05 submission recovery. Keep failed text editable in the composer with a clear error and manual retry only. Reuse the request UUID for unchanged retries and replace it after edits. Preserve duplicate protection and save only completed user and assistant pairs. Usage attribution and daily-limit accounting are separate decisions. |
+| D18 | Owner-approved Q05 submission recovery. Keep failed text editable in the composer with a clear error and manual retry only. Reuse the request UUID for unchanged retries and replace it after edits. Preserve duplicate protection and save only completed user and assistant pairs. Usage attribution and daily-limit accounting follow D19. |
+| D19 | On 23 December 2026 the owner approved the [local text chat rules](#approved-local-text-chat-rules-d19) below. See the [storage and recovery design](audit/chat-persistence-plan.md#d19-reservations-and-usage). |
+
+### Approved local text chat rules (D19)
+
+- Allow three successful requests per authenticated user across all conversations and devices per Asia/Kolkata calendar day. Reset at local midnight. Completed clarifications and conversational refusals count.
+- Reserve atomically before generation. The owner approved a 60-second reservation. At or after expiry reject completion and reclaim capacity without deleting records. Count only committed exchanges against the reservation day, including across midnight. Failed or uncommitted responses count zero. Recover a lost acknowledgement without another generation or charge.
+- Record provider-reported usage per generation attempt linked to the request ID, including failures where available. Keep unknown values null and explicit zeros intact. Reasoning tokens are a subset of output tokens. Never add them again or store reasoning content.
+- Only synthetic text may enter local live chat, including prior messages. Exclude real CVs, personal identifiers and confidential content. Keep D17's Liquid-only free endpoint and zero price ceilings. Spend $0.00. No paid models, paid credits, billing changes, top-ups or fallbacks. Fail closed if free access is unavailable.
 
 ### Approved authentication settings (Q07)
 
@@ -114,8 +122,8 @@ Must Have features come from the assignment or confirmed owner decisions. A list
 | F06 | Shared recruiter behaviour | Must Have | Both models use the same owner-written prompt: experienced Indian recruiter, honest but kind, plain English; no invented jobs, skills, grades or experience; fabrication requests are politely refused and explained; answer text has no asterisks or em dashes and does not identify the model. |
 | F07 | Classifier and routing | Must Have | A lightweight Gemini classifier returns exactly QUICK_FIX, CV_REWRITE or COVER_LETTER; invalid output or a response taking longer than five seconds uses the documented default; the server applies the owner's route model, temperature and output limit. |
 | F08 | Streaming and persistence | Must Have | Answers stream; chats/messages persist role, label, actual model and truthful input/output usage under the agreed accounting convention; current request appears exactly once with at most nine preceding messages; system prompt is separate; reload restores saved content; the UI hides model identity and omitted facts are not invented. |
-| F09 | Fallback | Must Have | Primary failure or limit triggers one configured, authorised no-charge backup; failure of both produces a readable message without raw provider errors; backup does not consume a second request; incomplete output is marked and never silently joined with backup output. D18 covers failed submissions. Interrupted streaming remains open. |
-| F10 | Daily allowance | Must Have | Server/database enforce three successful assistance requests per user per IST day, block the fourth and show reset time; concurrent requests cannot exceed the cap; failed responses preserve allowance. Preprocessing and clarification/refusal accounting remain Q04/A09. |
+| F09 | Fallback | Must Have | D19 forbids fallback in local live chat. For future assignment acceptance, primary failure or limit triggers one configured, authorised no-charge backup; failure of both produces a readable message without raw provider errors; backup does not consume a second request; incomplete output is marked and never silently joined with backup output. D18 covers failed submissions. Interrupted streaming remains open. |
+| F10 | Daily allowance | Must Have | Server/database enforce three successful assistance requests per user per IST day, block the fourth and show reset time; concurrent requests cannot exceed the cap; failed responses preserve allowance. D19 counts completed clarifications and conversational refusals. Preprocessing remains Q04. |
 | F11 | CV photos and OCR | Must Have | Composer accepts JPG/PNG/WEBP; browser shrinks to at most 2MB and 2,000px width; invalid or still-oversized files fail before upload; server validates payloads; Gemini performs server-side OCR; extracted text can be edited before send; images are stored in their own database table. Size interpretation remains Q08/A07. |
 | F12 | Voice | Must Have | User-triggered getUserMedia permission and MediaRecorder capture work; recording stops at 60 seconds; WebM converts to OGG/MP3 before sending; server checks login and allowance before Gemini transcription; empty recordings are rejected; returned text enters the editable composer without automatic submission. |
 | F13 | Copy text | Must Have | Answer can be copied with accessible feedback; if copying fails, text remains selectable and the user receives manual-copy instructions. |
@@ -138,15 +146,15 @@ Use Next.js, TypeScript, Prisma, PostgreSQL, Zod and Nodemailer. The brief speci
 
 Run locally; no hosting or domain purchase is needed for the assignment's local demo. The project uses npm and Prisma with local PostgreSQL. Prior authentication tests exercised the database connection.
 
-Total API spending must stay at $0.00 (₹0). DeepSeek is disabled, including use of its existing balance. The owner approved replacing DeepSeek with another free model. Instructor acceptance and final model choices remain pending. Verify usable free quota before live calls. Never enable billing or use paid fallback.
+Total API spending must stay at $0.00 (₹0). DeepSeek is disabled, including use of its existing balance. The owner approved replacing DeepSeek with another free model. Instructor acceptance and final model choices remain pending. Verify usable free quota before live calls. Local text chat follows D19 without fallback.
 
-A prior free-tier diagnostic returned HTTP 200 and text for `gemini-3.5-flash-lite`. Two attempts with `gemini-3.8-flash` returned HTTP 503, so it remains unverified and disabled. Only Flash-Lite is enabled in the Gemini adapter. Its 1,024-token output cap and 20-second timeout are provisional adapter limits. SDK tests use mocks. Coaching quality, routing, fallback and token accounting remain open.
+A prior free-tier diagnostic returned HTTP 200 and text for `gemini-3.5-flash-lite`. Two attempts with `gemini-3.8-flash` returned HTTP 503, so it remains unverified and disabled. Only Flash-Lite is enabled in the Gemini adapter. Its 1,024-token output cap and 20-second timeout are provisional adapter limits. SDK tests use mocks. Coaching quality, final routing, classifier accounting and future fallback remain open.
 
 The owner reported one successful Liquid diagnostic using the saved recruiter prompt and a synthetic CV sentence. HTTP 200, finish reason `stop`, 5.114 seconds, 301 input tokens and 689 output tokens including 680 reasoning tokens, reported cost $0.00. The answer preserved the facts in this example. The adapter initially had mocked coverage only.
 
 **Separate owner-reported live OpenRouter adapter check.** Liquid returned a complete visible answer through `server/openrouter.mts` in 3.222 seconds. The provider reported 301 input tokens, 520 output tokens including 512 reasoning tokens, 821 total tokens, zero cached tokens and $0.00 cost. Broader coaching quality and instructor acceptance remain unverified.
 
-Use the [OpenRouter routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) to cap prompt, completion and request prices at zero. Only visible text may be returned as the answer. The completion count includes reasoning. Keep missing usage unknown. Review [Liquid endpoint data handling](https://openrouter.ai/liquid/lfm-3-1.7b%3Afree) before sending personal content. Prompts and answers may be retained for training.
+Use the [OpenRouter routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) to cap prompt, completion and request prices at zero. Only visible text may be returned as the answer. The completion count includes reasoning. Keep missing usage unknown. The [Liquid endpoint](https://openrouter.ai/liquid/lfm-3-1.7b%3Afree) may retain prompts and answers for training. Apply the synthetic-only restriction to all context.
 
 ### Route settings — owner completion required
 
@@ -165,7 +173,7 @@ Owner writes the shared recruiter prompt and classifier prompt, including label 
 | Speed | Required five-second classifier timeout, streaming, non-blocking welcome email and 60-second recording limit. A03 proposes median first answer text within 10 seconds over 10 runs on a declared device/network; measure rather than claim. |
 | Security | Server validation, authorization, IP-based auth throttling and server-only credentials; no secrets in public repository, browser bundle or evidence. Apply the approved email and IP limits and session rules in D12. Apply D13 to credential storage and single-use verification. Apply D14 to both logout entry points. |
 | Privacy | Retain chats until owner deletion; explain actual provider processing before upload/recording; enforce ownership; keep private content out of operational logs; resolve audio/image/log/backup retention. Do not claim legal compliance without review. |
-| Cost | Enforce INR 0 owner spending, daily allowance, route output limits, maximum 10 conversation messages and one authorised backup. Classification, OCR and transcription may consume provider quota; resolve their caps and accounting before implementation. |
+| Cost | Enforce INR 0 owner spending, daily allowance, route output limits, maximum 10 conversation messages and no fallback in local live chat. Classification, OCR and transcription may consume provider quota; resolve their caps and accounting before implementation. |
 | Accessibility | Associated labels, visible focus, Tab-key navigation, initial autofocus and readable status/errors; verify the four classroom ARIA fixes once provided. A05 additionally proposes 200% zoom and 4.5:1 normal-text contrast. |
 | Responsiveness | Black-and-white interface with usable mobile/desktop controls. A06 proposes checks at 320px, 375px, 768px and 1440px viewport widths without horizontal page overflow. Use short, readable hero text while meeting the no-wrap requirement. Styles still use rem. |
 | Reliability | No duplicate success records or invented usage; failed responses preserve allowance; concurrency cannot exceed the cap; incomplete streams and fallback remain distinguishable. Resolve Q04, streaming recovery and Q09 before final acceptance. |
@@ -213,7 +221,7 @@ The agreed working preference is ChatGPT planning with Codex and VS Code. The br
 | 5 | Empty recording | Reject with a clear message. |
 | 6 | Recording reaches 60 seconds | Stop and transcribe the captured audio. |
 | 7 | Invalid classifier output | Use the documented default; test banana in a controlled test, then remove the override. |
-| 8 | Primary model fails | Try one configured no-charge backup, then show a calm failure message if necessary; use the brief's temporary wrong-key test and restore configuration afterwards. |
+| 8 | Primary model fails | Under D19 fail closed without fallback. The separate assignment target is to try one configured no-charge backup, then show a calm failure message if necessary; use the brief's temporary wrong-key test and restore configuration afterwards. |
 | 9 | Fourth request after three successes | Block generation and show the midnight-IST reset time. |
 | 10 | PDF or oversized image | Reject PDF and files still over the agreed post-compression limit before upload; Q08 records the size ambiguity. |
 
@@ -226,12 +234,12 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | Q01 | Proposed numeric goals and quality targets remain unapproved. | Resolve before treating them as acceptance commitments; otherwise retain proposal labels. |
 | Q02 | Exact models, route settings, default, backups and no-charge access remain open. The budget is confirmed INR 0. | Owner choices before routing; verify availability before live calls. |
 | Q03 | Which existing label handles a first CV draft? A08 proposes CV_REWRITE. | Owner decision before implementing that route; no fourth label. |
-| Q04 | Do OCR/transcription consume allowance? Do completed refusals/clarifications count? What limits protect preprocessing? | Resolve before affected request/accounting flows; voice still checks login and allowance. |
+| Q04 | D19 resolves clarification and refusal counting. OCR and transcription allowance treatment and preprocessing caps remain open. | Resolve before affected request/accounting flows; voice still checks login and allowance. |
 | Q05 | Failed submissions and manual retry resolved by D18. | Partial stream and fallback recovery remain undecided. Preserve D08. |
 | Q06 | What are the physical erasure, retention, backup and automatic cleanup policies for chats, media and logs? | D16 resolves logical chat deletion only. Resolve remaining policies before dependent work. |
 | Q07 | Resolved by owner approval of D12 on 21 December 2026. | Recorded in agent.md. Local Phase 3 checks verified enforcement. |
 | Q08 | Does the 2MB rejection apply after browser shrinking? A07 recommends yes. | Resolve before uploads and tests; do not claim instructor confirmation. |
-| Q09 | How are tokens attributed to messages, classifier calls and failed attempts? | Resolve before usage persistence; preserve actual usage and avoid fabricated or double-counted totals. |
+| Q09 | D19 resolves local text generation usage per attempt, including failures. | Classifier attribution remains open until routing design. |
 | Q10 | Is the agreed Codex/VS Code workflow accepted for this assignment? | Document before claiming literal compliance with named tools. |
 | Q11 | What are the four classroom ARIA fixes, and where is the owner's Figma export? | Supply before completing corresponding UI checks. |
 | Q12 | Which browser-compatible audio conversion approach meets the brief? | Verify support and approve outside-stack dependencies before implementation. |
@@ -248,7 +256,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | A06 | Four listed responsive test widths. | Proposed test set. |
 | A07 | Apply the 2MB image limit after browser shrinking. | Reviewed interpretation, not instructor-confirmed. |
 | A08 | Use CV_REWRITE for first-draft CV work. | Owner choice pending. |
-| A09 | Count complete clarifications/refusals as successful assistance; exclude infrastructure failures. | Owner choice pending. |
+| A09 | Count complete clarifications/refusals as successful assistance; exclude infrastructure failures. | Approved under D19 for local text chat. |
 
 ### Evidence and demo
 

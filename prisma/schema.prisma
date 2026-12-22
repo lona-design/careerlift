@@ -72,13 +72,15 @@ enum MessageRole {
 }
 
 model Conversation {
-  id        String    @id @default(uuid()) @db.Uuid
-  ownerId   String    @db.Uuid
-  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  deletedAt DateTime? @db.Timestamptz(3)
+  id        String        @id @default(uuid()) @db.Uuid
+  ownerId   String        @db.Uuid
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  deletedAt DateTime?     @db.Timestamptz(3)
   messages  Message[]
+  requests  ChatRequest[]
 
+  @@unique([id, ownerId])
   @@index([ownerId, deletedAt, createdAt, id])
 }
 
@@ -92,4 +94,50 @@ model Message {
   createdAt      DateTime     @default(now()) @db.Timestamptz(3)
 
   @@unique([conversationId, position])
+}
+
+// D19. Reuse the submitted UUID as the user Message ID only on commit.
+model ChatRequest {
+  id             String              @id @db.Uuid
+  ownerId        String              @db.Uuid
+  conversationId String              @db.Uuid
+  conversation   Conversation        @relation(fields: [conversationId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: Restrict)
+  attempts       GenerationAttempt[]
+
+  @@unique([id, ownerId])
+  @@index([conversationId])
+}
+
+enum AttemptState {
+  RESERVED
+  COMMITTED
+  FAILED
+  EXPIRED
+}
+
+// Each retry has a fresh ID. SQL constrains IST date, state, slots and usage
+// and permits only one reserved or committed attempt per request.
+model GenerationAttempt {
+  id               String       @id @default(uuid()) @db.Uuid
+  requestId        String       @db.Uuid
+  ownerId          String       @db.Uuid
+  request          ChatRequest  @relation(fields: [requestId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: Restrict)
+  state            AttemptState @default(RESERVED)
+  dayIst           DateTime     @db.Date
+  slot             Int?         @db.SmallInt
+  reservedAt       DateTime     @db.Timestamptz(3)
+  expiresAt        DateTime     @db.Timestamptz(3)
+  finishedAt       DateTime?    @db.Timestamptz(3)
+  requestedModel   String
+  returnedModel    String?
+  provider         String?
+  promptTokens     Int?
+  completionTokens Int?
+  thinkingTokens   Int?
+  cachedTokens     Int?
+  totalTokens      Int?
+  costUsd          Decimal?     @db.Decimal(65, 30)
+
+  @@unique([ownerId, dayIst, slot])
+  @@index([requestId, reservedAt])
 }

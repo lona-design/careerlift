@@ -1,12 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.mts";
 import { withValidatedSession } from "./auth-session.mts";
-import { connectionOptions, database } from "./db.mts";
+import { database } from "./db.mts";
 import { requestAnswer } from "./ai-context.mts";
-import { openrouter } from "./openrouter.mts";
+import { openrouter, OpenRouterError, model } from "./openrouter.mts";
 
 const conversationFields = { id: true, createdAt: true };
 const messageFields = { id: true, position: true, role: true, content: true, createdAt: true };
@@ -71,7 +70,7 @@ export function readMessages(token: unknown, conversationId: string) {
 
 // Fetch history before appending the current request, which occupies slot ten.
 export function readConversationContext(token: unknown, conversationId: string) {
-  return contextSnapshot(token, conversationId);
+  return contextSnapshot(token, conversationId).then(snapshot => snapshot.history);
 }
 
 function contextSnapshot(token: unknown, conversationId: string, requestId?: string) {
@@ -90,7 +89,8 @@ function contextSnapshot(token: unknown, conversationId: string, requestId?: str
       take: 9,
       select: { id: true, role: true, content: true },
     });
-    return latest.reverse();
+    const attempt = requestId ? await reserve(tx, ownerId, conversationId, requestId) : null;
+    return { history: latest.reverse(), attempt };
   });
 }
 
@@ -164,35 +164,84 @@ export function appendAssistantMessage(token: unknown, input: Draft, id: string 
   return append(token, input, "assistant", id);
 }
 
-// The caller reserves one UUID for a submission and reuses it on resubmission.
-// A dedicated connection owns only a session advisory lock for that UUID.
-// No transaction, session row or conversation row stays locked across fetch.
+type Tx = Prisma.TransactionClient;
+const ist = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" });
+
+export const allowanceClock = {
+  async now(tx: Tx) {
+    const [row] = await tx.$queryRaw<{ time: Date }[]>`SELECT clock_timestamp()::timestamptz(3) AS time`;
+    return row.time;
+  },
+};
+
+async function reserve(tx: Tx, ownerId: string, conversationId: string, requestId: string) {
+  // Serialize admissions across sessions and conversations, after locking the active chat.
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${ownerId}::uuid FOR NO KEY UPDATE`;
+  const reservedAt = await allowanceClock.now(tx);
+  const dayIst = new Date(ist.format(reservedAt));
+  await tx.generationAttempt.updateMany({
+    where: { ownerId, state: "RESERVED", expiresAt: { lte: reservedAt } },
+    data: { state: "EXPIRED", finishedAt: reservedAt, slot: null },
+  });
+  const request = await tx.chatRequest.findUnique({
+    where: { id: requestId },
+    include: { attempts: { where: { slot: { not: null } }, select: { id: true } } },
+  });
+  if (request && (request.ownerId !== ownerId || request.conversationId !== conversationId ||
+      request.attempts.length)) throw new ChatError("Duplicate message.");
+
+  const occupied = await tx.generationAttempt.findMany({
+    where: { ownerId, dayIst, slot: { not: null } }, select: { slot: true, state: true },
+  });
+  const slot = [1, 2, 3].find(n => !occupied.some(row => row.slot === n));
+  if (!slot) {
+    throw new ChatError(occupied.every(row => row.state === "COMMITTED")
+      ? "Daily limit reached. Resets at midnight IST." : "Allowance temporarily reserved.");
+  }
+  if (!request) await tx.chatRequest.create({ data: { id: requestId, ownerId, conversationId } });
+  return tx.generationAttempt.create({
+    data: { requestId, ownerId, dayIst, slot, reservedAt, requestedModel: model,
+      expiresAt: new Date(reservedAt.getTime() + 60_000) },
+    select: { id: true },
+  });
+}
+
+type Answer = Awaited<ReturnType<typeof openrouter.generate>>;
+
+async function finish(tx: Tx, id: string, result: Answer | OpenRouterError | undefined, commit: boolean) {
+  const [row] = await tx.$queryRaw<{ state: string; expiresAt: Date }[]>`
+    SELECT state, "expiresAt" FROM "GenerationAttempt" WHERE id = ${id}::uuid FOR UPDATE`;
+  const finishedAt = await allowanceClock.now(tx);
+  const expired = finishedAt >= row.expiresAt;
+  if (commit && (row.state !== "RESERVED" || expired)) throw new ChatError("Reservation expired.");
+  if (row.state === "COMMITTED") return; // Ambiguous commit acknowledgement.
+  const { cost, ...tokens } = result?.usage ?? {};
+  await tx.generationAttempt.update({
+    where: { id },
+    data: {
+      ...tokens, costUsd: cost, returnedModel: result?.returnedModel, provider: result?.provider,
+      ...(row.state === "RESERVED" && {
+        finishedAt, state: commit ? "COMMITTED" : expired ? "EXPIRED" : "FAILED",
+        ...(!commit && { slot: null }),
+      }),
+    },
+  });
+}
+
 export async function sendMessage(token: unknown, input: unknown, requestId: unknown) {
   const parsed = draft.safeParse(input);
   const key = z.uuid().safeParse(requestId);
   if (!parsed.success || !key.success) throw new ChatError("Invalid message.");
   const { conversationId, content } = parsed.data;
   const id = key.data.toLowerCase();
-  await authorized(token, (tx, ownerId) => lockActiveChat(tx, ownerId, conversationId));
-
-  const guard = new Client(connectionOptions());
-  let disconnected = false;
-  guard.on("error", () => { disconnected = true; });
+  const { history, attempt } = await contextSnapshot(token, conversationId, id);
+  if (!attempt) throw new ChatError("Reservation unavailable.");
+  const tail = history.at(-1)?.id;
+  const current = { id, role: "user" as const, content };
+  let result: Answer | OpenRouterError | undefined;
   try {
-    await guard.connect();
-    const lock = await guard.query<{ acquired: boolean }>(
-      "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired", ["chat:" + id],
-    );
-    if (!lock.rows[0].acquired) throw new ChatError("Duplicate message.");
-    // Check after acquiring the guard in case an earlier attempt just committed.
-    const history = await contextSnapshot(token, conversationId, id);
-    const tail = history.at(-1)?.id;
-
-    const current = { id, role: "user" as const, content };
-    const answer = await requestAnswer(openrouter, { history, current }).catch(() => {
-      throw new ChatError("Couldn’t complete the answer.");
-    });
-    if (disconnected) throw new ChatError("Chat storage unavailable.");
+    const answer = await requestAnswer(openrouter, { history, current });
+    result = answer;
 
     // Only the adapter's complete visible answer crosses the persistence boundary.
     return await authorized(token, async (tx, ownerId) => {
@@ -208,16 +257,21 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
         data: { ...current, conversationId, position },
         select: { id: true },
       });
-      return tx.message.create({
+      const reply = await tx.message.create({
         data: { conversationId, position: position + 1, role: "assistant", content: answer.text },
         select: messageFields,
       });
+      await finish(tx, attempt.id, answer, true);
+      return reply;
     });
   } catch (error) {
+    if (error instanceof OpenRouterError) result = error;
+    try {
+      await database().$transaction(tx => finish(tx, attempt.id, result, false));
+    } catch {
+      throw new ChatError("Chat storage unavailable.");
+    }
     if (error instanceof ChatError) throw error;
-    throw new ChatError("Chat storage unavailable.");
-  } finally {
-    // Closing the unpooled connection releases the guard even on failure.
-    await guard.end().catch(() => {});
+    throw new ChatError("Couldn’t complete the answer.");
   }
 }

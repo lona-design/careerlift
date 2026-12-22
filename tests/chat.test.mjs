@@ -26,7 +26,7 @@ const hooks = registerHooks({
 const { database } = await import("../server/db.mts");
 const { generateSessionToken, digestSessionToken } = await import("../server/auth.mts");
 const {
-  createConversation, listConversations, readMessages, appendUserMessage, appendAssistantMessage,
+  allowanceClock, createConversation, listConversations, readMessages, appendUserMessage, appendAssistantMessage,
   deleteConversation, clearConversationHistory, readConversationContext, sendMessage,
 } = await import("../server/chat.mts");
 const { submitMessage } = await import("../server/dashboard-chat.mts");
@@ -41,6 +41,8 @@ async function account(t) {
   t.after(async () => {
     const chats = await db.conversation.findMany({ where: { ownerId: id }, select: { id: true } });
     const cleanup = [
+      [db.generationAttempt, { ownerId: id }],
+      [db.chatRequest, { ownerId: id }],
       [db.message, { conversationId: { in: chats.map(chat => chat.id) } }],
       [db.conversation, { ownerId: id }],
       [db.session, { userId: id }],
@@ -447,6 +449,8 @@ test("Dashboard gates generation and reconciles only identical owned retries", a
   assert.equal(transport.mock.callCount(), 0);
   assert.equal(await submitMessage(token, input), false);
   assert.deepEqual(await readMessages(token, id), []);
+  await sendMessage(token, draft(id), randomUUID());
+  await sendMessage(token, draft(id), randomUUID());
   // Simulate loss of the successful retry's acknowledgement.
   await submitMessage(token, input);
   assert.equal(await submitMessage(token, input), true);
@@ -454,9 +458,109 @@ test("Dashboard gates generation and reconciles only identical owned retries", a
   const second = await createConversation(token);
   assert.equal(await submitMessage(token, { ...input, conversationId: second.id }), false);
   assert.equal(await submitMessage(other.token, input), false);
-  assert.equal((await readMessages(token, id)).length, 2);
+  assert.equal((await readMessages(token, id)).length, 6);
   assert.deepEqual(await readMessages(token, second.id), []);
   await deleteConversation(token, single(id));
   assert.equal(await submitMessage(token, input), false);
-  assert.equal(transport.mock.callCount(), 2);
+  assert.equal(transport.mock.callCount(), 4);
+});
+
+test("four concurrent sessions share three slots across chats before any generation completes", async t => {
+  const { id: ownerId, signIn } = await account(t);
+  const jobs = await Promise.all(Array.from({ length: 4 }, async () => {
+    const token = await signIn();
+    const { id } = await createConversation(token);
+    return { token, input: draft(id), key: randomUUID() };
+  }));
+  const resume = Promise.withResolvers();
+  const transport = t.mock.method(globalThis, "fetch", async () => {
+    await resume.promise;
+    return reply();
+  });
+  const sends = jobs.map(j => sendMessage(j.token, j.input, j.key));
+  const results = Promise.allSettled(sends);
+  try {
+    await assert.rejects(Promise.race(sends), /temporarily reserved/);
+    assert.equal(await db.generationAttempt.count({ where: { ownerId, state: "RESERVED" } }), 3);
+  } finally {
+    resume.resolve();
+    await results;
+  }
+  assert.equal((await results).filter(r => r.status === "fulfilled").length, 3);
+  const { token, input } = jobs[0];
+  await assert.rejects(sendMessage(token, input, randomUUID()), /midnight IST/);
+  assert.equal(transport.mock.callCount(), 3);
+  assert.equal(await db.generationAttempt.count({ where: { ownerId, state: "COMMITTED" } }), 3);
+});
+
+test("failed attempts free capacity and retain only their own reported usage", async t => {
+  const { token } = await account(t);
+  const { id } = await createConversation(token);
+  const requestId = randomUUID();
+  const partial = await reply("length").json();
+  partial.usage = { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28, cost: 0,
+    completion_tokens_details: { reasoning_tokens: 7 } };
+  const complete = await reply().json();
+  complete.usage = { completion_tokens: 4, completion_tokens_details: { reasoning_tokens: 2 } };
+  const unavailable = Response.json({ usage: { prompt_tokens: 9 } }, { status: 503 });
+  const responses = [unavailable, Response.json(partial), Response.json(complete)];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  await assert.rejects(sendMessage(token, draft(id), requestId), /complete the answer/);
+  await assert.rejects(sendMessage(token, draft(id), requestId), /complete the answer/);
+  await sendMessage(token, draft(id), requestId);
+  const attempts = await db.generationAttempt.findMany({ where: { requestId } });
+  const unavailableRow = attempts.find(row => row.promptTokens === 9);
+  assert.ok(unavailableRow.slot === null && unavailableRow.completionTokens === null);
+  const failed = attempts.find(row => row.state === "FAILED" && row.promptTokens === 20);
+  const success = attempts.find(row => row.state === "COMMITTED");
+  assert.equal(failed.slot, null);
+  assert.equal(failed.provider, "Liquid");
+  assert.deepEqual([failed.promptTokens, failed.completionTokens, failed.thinkingTokens,
+    failed.totalTokens, Number(failed.costUsd)], [20, 8, 7, 28, 0]);
+  assert.equal(success.completionTokens, 4);
+  assert.equal(success.thinkingTokens, 2);
+  assert.ok(failed.costUsd !== null && success.totalTokens === null && success.costUsd === null);
+  assert.ok(!JSON.stringify(attempts).includes("private trace"));
+});
+
+for (const ms of [59_999, 60_000, 60_001]) {
+  test("IST midnight and atomic completion at " + ms + " ms", async t => {
+    const { token } = await account(t);
+    const { id } = await createConversation(token);
+    const requestId = randomUUID();
+    let now = Date.parse("2026-12-23T18:29:59Z");
+    t.mock.method(allowanceClock, "now", async () => new Date(now));
+    t.mock.method(globalThis, "fetch", async () => {
+      now += ms;
+      return reply();
+    });
+    const sent = sendMessage(token, draft(id), requestId);
+    if (ms < 60_000) await sent;
+    else await assert.rejects(sent, /expired/);
+    const row = await db.generationAttempt.findFirstOrThrow({ where: { requestId } });
+    assert.equal(row.dayIst.toISOString().slice(0, 10), "2026-12-23");
+    assert.equal(row.state, ms < 60_000 ? "COMMITTED" : "EXPIRED");
+    assert.equal((await readMessages(token, id)).length, ms < 60_000 ? 2 : 0);
+  });
+}
+
+test("a retry can reclaim an abandoned slot without a late result charging it", async t => {
+  const { token, id: ownerId } = await account(t);
+  const { id } = await createConversation(token);
+  const key = randomUUID();
+  let now = Date.parse("2026-12-23T12:00:00Z");
+  t.mock.method(allowanceClock, "now", async () => new Date(now));
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) {
+      now += 60_000;
+      await sendMessage(token, draft(id), key);
+      return reply("stop", "Late result");
+    }
+    return reply();
+  });
+  await assert.rejects(sendMessage(token, draft(id), key), /Conversation changed/);
+  const rows = await db.generationAttempt.findMany({ where: { ownerId }, orderBy: { reservedAt: "asc" } });
+  assert.deepEqual(rows.map(row => [row.state, row.slot]), [["EXPIRED", null], ["COMMITTED", 1]]);
+  assert.equal((await readMessages(token, id))[1].content, "Mock answer");
 });

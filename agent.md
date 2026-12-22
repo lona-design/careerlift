@@ -115,7 +115,8 @@ Owner-approved on 21 December 2026 under PRD D12. Local checks covered the appro
 - Resolve each feature's dependent decisions before implementing that feature; later API setup does not block independent local work.
 - Stop scaffolding after five failed attempts at the same blocker; report attempts and a concrete next action.
 - Stop dependent work when a required product decision, class requirement or credential is missing; continue independent authorised work.
-- On provider limits, follow the PRD's approved fallback rules only when the backup also meets the zero-spend restriction.
+- D19 permits synthetic text only in local live chat, including history. Exclude real CVs, personal identifiers and confidential content. Use only the D17 Liquid endpoint with zero price ceilings. Fail closed without fallback or paid credits.
+- Reserve before generation. Count only committed exchanges against the reservation day under D19. Attribute usage per attempt without storing reasoning text or double-counting tokens.
 - Ask for missing decisions using plain language; never request real secrets in chat.
 - Do not claim full assignment compliance while a required provider or evidence step is unverified.
 - Before submission, check tracked files for secrets and confirm evidence links/screenshots are present.
