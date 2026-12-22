@@ -33,9 +33,9 @@ Budget: INR 0 of additional owner spending, explicitly required by the owner.
 - Preserve the PRD's required stack and three-page scope.
 - Do not buy services, activate paid plans, add payment cards, top up balances or start auto-renewing trials.
 - Do not run a chargeable API call merely because a key is present.
-- Before any live provider test, establish that the account/model has usable free quota or authorised supplied credits with no owner charge.
+- Before any live provider test, establish that the account/model has usable free quota and total API spending will remain $0.00.
 - If free access ends or cannot be confirmed, stop live calls and report the specific blocked requirement.
-- Keep required DeepSeek integration in scope; do not substitute a model without an explicit owner decision reflecting instructor acceptance.
+- DeepSeek is disabled. Never spend its existing balance. The owner approved a free replacement, with instructor acceptance still pending.
 - Real integration evidence needs real provider execution. Test mocks must be clearly labelled and never presented as live AI evidence.
 - Do not deploy; the assignment's demo runs locally.
 
@@ -132,5 +132,5 @@ Owner-approved on 21 December 2026 under PRD D12. Local checks covered the appro
 - [x] Five lean project skill files are drafted and their paths match the triggers above.
 - [x] PRD v0.3 and conflict-audit text are supplied; this agent draft now references v0.3.
 - [x] Verified skill citations and absence of older PRDs, updated the audit log and saved the local workspace test.
-- [ ] Gemini free-tier eligibility and no-owner-cost DeepSeek access remain unverified; the owner deferred API setup until integration.
+- [ ] A second free model and instructor acceptance remain pending. Only `gemini-3.5-flash-lite` returned text in a free-tier diagnostic.
 - [ ] Q10 tooling acceptance, four Q11 classroom ARIA requirements and production proxy configuration remain open.

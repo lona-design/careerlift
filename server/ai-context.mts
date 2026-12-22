@@ -17,11 +17,11 @@ const conversation = z.strictObject({
 type Conversation = z.infer<typeof conversation>;
 type ProviderMessage = Pick<z.infer<typeof message>, "role" | "content">;
 
-export interface AnswerProvider {
+export interface AnswerProvider<Result = string> {
   generate(input: {
     systemInstruction: string;
     messages: readonly ProviderMessage[];
-  }): Promise<string>;
+  }): Promise<Result>;
 }
 
 async function loadRecruiterPrompt() {
@@ -54,7 +54,7 @@ function conversationMessages(input: Conversation): ProviderMessage[] {
   return [...previous.slice(-9), current].map(({ role, content }) => ({ role, content }));
 }
 
-export async function requestAnswer(provider: AnswerProvider, input: Conversation) {
+export async function requestAnswer<Result>(provider: AnswerProvider<Result>, input: Conversation) {
   const messages = conversationMessages(input);
   const systemInstruction = await loadRecruiterPrompt();
   return provider.generate({ systemInstruction, messages });

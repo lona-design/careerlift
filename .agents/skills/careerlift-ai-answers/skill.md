@@ -18,9 +18,9 @@ Editing static content or styling that does not affect AI behaviour.
 ## Steps
 1. Read root agent.md and PRD requirements F05–F10.
 2. Keep Phase 1 work limited to documentation.
-3. Preserve the owner's ₹0 budget. Do not activate billing or make chargeable calls.
+3. Keep total API spending at $0.00 (₹0). Do not activate billing or make chargeable calls.
 4. Verify usable free access before live API tests. A model listing alone does not prove availability.
-5. Keep Gemini and DeepSeek in scope. Do not silently substitute another provider or model.
+5. Use only `gemini-3.5-flash-lite` in the current adapter. DeepSeek is disabled. Never use its existing balance. Do not silently substitute another provider or model.
 6. Obtain the owner's recruiter system prompt and classifier prompt.
 7. Obtain the owner's route settings, default route and explanation.
 8. Review these against the PRD without writing the owner's assignment explanations or expected test labels.
@@ -51,7 +51,8 @@ Editing static content or styling that does not affect AI behaviour.
 ## Done checklist
 - [ ] Owner-written prompts and routing choices are present.
 - [ ] Relevant open decisions are resolved.
-- [ ] Live provider access is verified without owner spending.
+- [x] A direct diagnostic verified free-tier access to `gemini-3.5-flash-lite` (HTTP 200 with text).
+- [ ] Verify live adapter integration and any additional model separately within the $0.00 budget.
 - [ ] Classification, timeout and fallback checks pass.
 - [ ] Streaming and truthful usage recording work.
 - [ ] Daily limits, reset and concurrent-request checks pass.
@@ -61,7 +62,12 @@ Editing static content or styling that does not affect AI behaviour.
 ## Short example
 Make the classifier return banana in a controlled test. Verify that the configured default route is used, record the observed result and remove the test override.
 
+## Provider status
+- The owner approved `@google/genai`, pinned to `3.12.0`. Adapter tests used a mocked transport. Live adapter integration remains unverified.
+- `gemini-3.8-flash` remains disabled and unverified after two HTTP 503 responses.
+- The owner approved replacing DeepSeek with another free model. Instructor acceptance of the substitution remains pending.
+- Owner-executed full suite: `node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs` passed 109 tests with zero failures, cancellations or skips.
+
 ## Pending decisions
-Free API access remains unverified and setup is deferred until integration.
 First-draft CV routing and clarification/refusal counting remain proposals.
 The owner must supply prompts, route choices and the default-route rationale.

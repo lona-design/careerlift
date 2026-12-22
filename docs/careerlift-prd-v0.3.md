@@ -130,11 +130,13 @@ Outside MVP: native apps, extra languages, payments/subscriptions, job search, a
 
 ### Stack and zero-spend boundary
 
-Use Next.js, TypeScript, Prisma and PostgreSQL; Gemini and DeepSeek; Gemini SDK and an OpenAI-compatible SDK for DeepSeek; Zod and Nodemailer as required by the brief. Browser media APIs support voice. Verify versions and conversion tooling before use. All model calls and credentials remain server-side. This document contains no database design.
+Use Next.js, TypeScript, Prisma, PostgreSQL, Zod and Nodemailer. The brief specifies Gemini and DeepSeek with their respective SDKs. The owner approved the exact runtime dependency `@google/genai@3.12.0` for the server-only Gemini adapter. Browser media APIs support voice. Verify versions and conversion tooling before use. All model calls and credentials remain server-side. This document contains no database design.
 
 Run locally; no hosting or domain purchase is needed for the assignment's local demo. The project uses npm and Prisma with local PostgreSQL. Prior authentication tests exercised the database connection.
 
-The budget is settled at INR 0. Gemini free-tier eligibility and an active no-owner-cost DeepSeek endpoint are not verified. OpenRouter was investigated, but a free-labelled webpage did not establish a working free endpoint. Do not treat it as selected or usable. Direct-provider or third-party API access needs actual verification before live testing. Do not silently change the required model/provider, enable billing or make a paid fallback call. If acceptable free access cannot be established, the integration remains blocked; local context and independent development can continue.
+Total API spending must stay at $0.00 (₹0). DeepSeek is disabled, including use of its existing balance. The owner approved replacing DeepSeek with another free model. Instructor acceptance and final model choices remain pending. Verify usable free quota before live calls. Never enable billing or use paid fallback.
+
+A prior free-tier diagnostic returned HTTP 200 and text for `gemini-3.5-flash-lite`. Two attempts with `gemini-3.8-flash` returned HTTP 503, so it remains unverified and disabled. Only Flash-Lite is enabled in the adapter. Its 1,024-token output cap and 20-second timeout are provisional adapter limits. SDK tests use mocks. Coaching quality, routing, fallback and token accounting remain open.
 
 ### Route settings — owner completion required
 
