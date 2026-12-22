@@ -47,6 +47,7 @@ export function listConversations(token: unknown) {
 // Serialize against changes to ownership, deletion and the message tail.
 // At ReadCommitted, the next statement sees the previous writer's commit.
 async function lockActiveChat(tx: Prisma.TransactionClient, ownerId: string, conversationId: string) {
+  if (!z.uuid().safeParse(conversationId).success) throw new ChatError("Conversation unavailable.");
   const [owned] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM "Conversation"
     WHERE id = ${conversationId}::uuid AND "ownerId" = ${ownerId}::uuid
@@ -56,12 +57,63 @@ async function lockActiveChat(tx: Prisma.TransactionClient, ownerId: string, con
 
 export function readMessages(token: unknown, conversationId: string) {
   return authorized(token, async (tx, ownerId) => {
-    if (!z.uuid().safeParse(conversationId).success) throw new ChatError("Conversation unavailable.");
     await lockActiveChat(tx, ownerId, conversationId);
     return tx.message.findMany({
       where: { conversationId },
       orderBy: { position: "asc" },
       select: messageFields,
+    });
+  });
+}
+
+// Fetch history before appending the current request, which occupies slot ten.
+export function readConversationContext(token: unknown, conversationId: string) {
+  return authorized(token, async (tx, ownerId) => {
+    await lockActiveChat(tx, ownerId, conversationId);
+    const latest = await tx.message.findMany({
+      where: { conversationId },
+      orderBy: { position: "desc" },
+      take: 9,
+      select: { id: true, role: true, content: true },
+    });
+    return latest.reverse();
+  });
+}
+
+const singleConfirmation = z.strictObject({
+  scope: z.literal("conversation"),
+  conversationId: z.uuid(),
+  confirmed: z.literal(true),
+});
+const historyConfirmation = z.strictObject({
+  scope: z.literal("history"),
+  confirmed: z.literal(true),
+});
+
+export function deleteConversation(token: unknown, input: unknown) {
+  return authorized(token, async (tx, ownerId) => {
+    const confirmation = singleConfirmation.safeParse(input);
+    if (!confirmation.success) throw new ChatError("Conversation confirmation required.");
+    const id = confirmation.data.conversationId;
+    await lockActiveChat(tx, ownerId, id);
+    const result = await tx.conversation.updateMany({
+      where: { id, ownerId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+    if (result.count !== 1) throw new ChatError("Conversation unavailable.");
+  });
+}
+
+export function clearConversationHistory(token: unknown, input: unknown) {
+  return authorized(token, async (tx, ownerId) => {
+    if (!historyConfirmation.safeParse(input).success) {
+      throw new ChatError("History confirmation required.");
+    }
+    // One UPDATE locks the matching rows against FOR UPDATE in reads and appends.
+    // Already marked rows retain their original timestamps, even on repeated clears.
+    await tx.conversation.updateMany({
+      where: { ownerId, deletedAt: null },
+      data: { deletedAt: new Date() },
     });
   });
 }

@@ -25,6 +25,7 @@ const { database } = await import("../server/db.mts");
 const { generateSessionToken, digestSessionToken } = await import("../server/auth.mts");
 const {
   createConversation, listConversations, readMessages, appendUserMessage, appendAssistantMessage,
+  deleteConversation, clearConversationHistory, readConversationContext,
 } = await import("../server/chat.mts");
 hooks.deregister();
 const db = database();
@@ -54,10 +55,14 @@ async function account(t) {
 }
 
 const draft = conversationId => ({ conversationId, content: "Synthetic question" });
+const single = conversationId => ({ scope: "conversation", conversationId, confirmed: true });
+const history = { scope: "history", confirmed: true };
+const stored = id => db.conversation.findUniqueOrThrow({ where: { id } });
 
 async function unavailable(token, id) {
   const error = /Conversation unavailable/;
   await assert.rejects(readMessages(token, id), error);
+  await assert.rejects(readConversationContext(token, id), error);
   await assert.rejects(appendUserMessage(token, draft(id)), error);
   await assert.rejects(appendAssistantMessage(token, draft(id)), error);
 }
@@ -93,6 +98,9 @@ test("all operations reject missing, expired and logged-out sessions", async t =
     await assert.rejects(createConversation(invalid), error);
     await assert.rejects(listConversations(invalid), error);
     await assert.rejects(readMessages(invalid, chat.id), error);
+    await assert.rejects(readConversationContext(invalid, chat.id), error);
+    await assert.rejects(deleteConversation(invalid, single(chat.id)), error);
+    await assert.rejects(clearConversationHistory(invalid, history), error);
     await assert.rejects(appendUserMessage(invalid, draft(chat.id)), error);
     await assert.rejects(appendAssistantMessage(invalid, draft(chat.id)), error);
   }
@@ -163,3 +171,92 @@ test("independent sessions serialize concurrent appends with stable ordering", a
   assert.deepEqual(rows, results.map(r => r.value).sort((a, b) => a.position - b.position));
   assert.deepEqual(await readMessages(sessions[0], id), rows);
 });
+
+test("confirmation must be explicit and specific to the operation", async t => {
+  const { token } = await account(t);
+  const chat = await createConversation(token);
+  const one = single(chat.id);
+  for (const [operation, valid, wrong] of [
+    [deleteConversation, one, history],
+    [clearConversationHistory, history, one],
+  ]) {
+    const { confirmed, ...missing } = valid;
+    for (const input of [undefined, missing, wrong, { ...valid, confirmed: false },
+      { ...valid, confirmed: "true" }, { ...valid, scope: wrong.scope },
+      { ...valid, ownerId: randomUUID() }]) {
+      await assert.rejects(operation(token, input), /confirmation required/);
+    }
+  }
+  await assert.rejects(clearConversationHistory(token, { ...history, conversationId: chat.id }),
+    /confirmation required/);
+  assert.deepEqual(await listConversations(token), [chat]);
+});
+
+test("single deletion preserves rows and hides missing, foreign and repeated targets alike", async t => {
+  const { token } = await account(t);
+  const other = await account(t);
+  const { id } = await createConversation(token);
+  const keep = await createConversation(token);
+  const messages = [];
+  for (let i = 0; i < 10; i++) messages.push(await appendUserMessage(token, draft(id)));
+  const expected = messages.slice(-9).map(({ id, role, content }) => ({ id, role, content }));
+  assert.deepEqual(await readConversationContext(token, id), expected);
+
+  const denied = { message: "Conversation unavailable." };
+  await assert.rejects(deleteConversation(other.token, single(id)), denied);
+  await assert.rejects(deleteConversation(token, single(randomUUID())), denied);
+  assert.equal((await stored(id)).deletedAt, null);
+  await deleteConversation(token, single(id));
+  const marked = await stored(id);
+  assert.ok(marked.deletedAt instanceof Date);
+  await unavailable(token, id);
+  await assert.rejects(deleteConversation(token, single(id)), denied);
+  assert.deepEqual(await stored(id), marked);
+  assert.deepEqual(await listConversations(token), [keep]);
+  assert.equal(await db.message.count({ where: { conversationId: id } }), 10);
+});
+
+test("clearing affects only active owned chats and retains messages and prior marks", async t => {
+  const { token } = await account(t);
+  const other = await account(t);
+  const foreign = await createConversation(other.token);
+  const reply = await appendAssistantMessage(other.token, draft(foreign.id));
+  const prior = await createConversation(token);
+  await deleteConversation(token, single(prior.id));
+  const previous = await stored(prior.id);
+  const chats = [await createConversation(token), await createConversation(token)];
+  for (const chat of chats) await appendUserMessage(token, draft(chat.id));
+  await clearConversationHistory(token, history);
+  assert.deepEqual(await listConversations(token), []);
+  const marked = await Promise.all(chats.map(chat => stored(chat.id)));
+  await clearConversationHistory(token, history);
+  for (const row of marked) {
+    assert.ok(row.deletedAt instanceof Date);
+    assert.deepEqual(await stored(row.id), row);
+    await unavailable(token, row.id);
+    assert.equal(await db.message.count({ where: { conversationId: row.id } }), 1);
+  }
+  assert.deepEqual(await stored(prior.id), previous);
+  assert.deepEqual(await listConversations(other.token), [foreign]);
+  assert.deepEqual(await readMessages(other.token, foreign.id), [reply]);
+});
+
+for (const scope of ["conversation", "history"]) {
+  test(scope + " deletion races an independent writer without reopening the chat", async t => {
+    const { token, signIn } = await account(t);
+    const writer = await signIn();
+    const { id } = await createConversation(token);
+    const [deletion, write] = await Promise.allSettled([
+      scope === "conversation" ? deleteConversation(token, single(id))
+        : clearConversationHistory(token, history),
+      appendAssistantMessage(writer, draft(id)),
+    ]);
+    assert.equal(deletion.status, "fulfilled");
+    if (write.status === "rejected") assert.match(write.reason.message, /Conversation unavailable/);
+    assert.ok((await stored(id)).deletedAt instanceof Date);
+    assert.deepEqual(await listConversations(writer), []);
+    await unavailable(writer, id);
+    const count = await db.message.count({ where: { conversationId: id } });
+    assert.equal(count, write.status === "fulfilled" ? 1 : 0);
+  });
+}

@@ -84,6 +84,7 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 | D13 | Ananya Bhuyan approved [authentication storage](audit/authentication-plan.md) on 21 December 2026. Use User, EmailCodeChallenge, Session and AuthRateLimit. Use HMAC-SHA-256 for code digests and IP identifiers. Generate 32 random bytes per session token and store only its SHA-256 digest. Lock the challenge in a transaction for single-use verification. |
 | D14 | On 22 December 2026 the owner approved one logout counter shared by the API and Dashboard Server Action, limited to 30 requests per IP per rolling 15 minutes, separate from code requests and verification. Always revoke the session and clear the cookie even when throttled. After success the over-limit API returns HTTP 429 with `Retry-After` and the action always redirects to `/auth`. Never report database failure as successful logout. |
 | D15 | The owner approved the [Conversation and Message schema](audit/chat-persistence-plan.md) on 22 December 2026. Each conversation belongs to one user. Each message inherits ownership through its conversation and has a unique position within it. This decision covers text storage only. |
+| D16 | The owner approved logical deletion for one conversation or all personal chat history. Require explicit confirmation for the chosen scope. Mark only active conversations owned by the authenticated user with `deletedAt`. Immediately exclude them from listing, reading, appending and AI context retrieval on commit. Physical erasure, retention, backups and automatic cleanup remain open under Q06. |
 
 ### Approved authentication settings (Q07)
 
@@ -219,7 +220,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | Q03 | Which existing label handles a first CV draft? A08 proposes CV_REWRITE. | Owner decision before implementing that route; no fourth label. |
 | Q04 | Do OCR/transcription consume allowance? Do completed refusals/clarifications count? What limits protect preprocessing? | Resolve before affected request/accounting flows; voice still checks login and allowance. |
 | Q05 | How are partial output, recovery and failed-message persistence handled? | Resolve before streaming/fallback implementation; preserve D08. |
-| Q06 | What are image/audio/log/backup retention and physical deletion policies? | Resolve before affected storage/deletion; no unverified erasure promises. |
+| Q06 | What are the physical erasure, retention, backup and automatic cleanup policies for chats, media and logs? | D16 resolves logical chat deletion only. Resolve remaining policies before dependent work. |
 | Q07 | Resolved by owner approval of D12 on 21 December 2026. | Recorded in agent.md. Local Phase 3 checks verified enforcement. |
 | Q08 | Does the 2MB rejection apply after browser shrinking? A07 recommends yes. | Resolve before uploads and tests; do not claim instructor confirmation. |
 | Q09 | How are tokens attributed to messages, classifier calls and failed attempts? | Resolve before usage persistence; preserve actual usage and avoid fabricated or double-counted totals. |

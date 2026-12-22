@@ -20,7 +20,7 @@ Under [PRD v0.3](../careerlift-prd-v0.3.md), the [AI answers skill](../../.agent
 ## Implementation status
 
 1. **Schema applied by the owner.** The two D15 tables and ordering index were verified before database tests.
-2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. Confirmed deletion, paired AI exchanges, routes and UI remain deferred.
+2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. Paired AI exchanges, routes and UI remain deferred.
 3. **Usage storage after Q09.** Review the agreed attribution scheme before adding any dependent columns or migration. Test round trips with mocked metadata. Defer streaming recovery and physical deletion to their respective decisions.
 
 | Approved model (D15) | Fields and safeguards |
@@ -30,13 +30,19 @@ Under [PRD v0.3](../careerlift-prd-v0.3.md), the [AI answers skill](../../.agent
 
 The migration used the schema at the latest authentication migration commit `ef28cec` as its offline baseline. Prisma supplies UUID defaults. Both foreign keys restrict parent deletion and cascade key updates. The nullable `deletedAt` marker sets no retention period. A unique position prevents collisions within a conversation. The server validates the session within each transaction. Lists sort by creation time then UUID, both descending. Appends lock the active conversation and assign positions starting at 1.
 
-### Proposed server access and ordering
+### Owner-approved logical deletion (D16)
+
+- `deleteConversation` requires `{ scope: "conversation", conversationId, confirmed: true }`. It locks the active owned row like an append. Missing, foreign and previously deleted IDs give the same unavailable error.
+- `clearConversationHistory` requires `{ scope: "history", confirmed: true }`. One update locks and marks only the session owner's active conversations. Repeating it on empty history succeeds without changing prior timestamps. Both operations reject extra fields.
+- After commit, active lists exclude marked chats. Reads, context retrieval and both append paths reject them. An append that obtains the lock first can finish before deletion. Its message then becomes inaccessible along with earlier messages. Rows remain stored. Q06 still governs physical erasure, retention, backups and automatic cleanup.
+- `readConversationContext` returns up to nine prior messages in chronological order before the current request is appended. Future generation must use this protected read and recheck access when saving.
+
+### Server access and proposed exchange ordering
 
 - Validate the session on every operation and derive the owner ID exclusively from it. Validate inputs with Zod. Reject client-supplied identity, role, ordering and provider metadata. Fail closed on invalid sessions or database errors.
 - Scope every query, including direct message lookups and context reads, to the active conversation and session owner. Give missing, foreign and deleted IDs the same unavailable result. Exclude private content from logs and shared caches.
 - Assign a stable current-message UUID before context construction. Read the latest nine preceding messages by descending position, then reverse them. Pass chronological history and the current request to `requestAnswer`. Preserve distinct IDs for repeated text. Never persist the system prompt as a chat turn.
 - Check ownership before generation. Hold no database lock during the mock call. Before saving, revalidate the session and lock the active owner-scoped conversation in a short transaction. Check the last position against the context snapshot. Reject stale writes. Allocate consecutive positions and insert the completed pair atomically. A repeated ID must never duplicate a turn.
-- Require explicit confirmation for the selected deletion scope. Mark only the authenticated owner's selected active row or all their active rows as deleted. Check affected rows and prevent later reads or appends, including late provider results. This marker controls access only. Physical erasure remains open under Q06.
 
 ### Proposed metadata handling after Q09
 
@@ -44,7 +50,7 @@ Preserve the actual classifier label when supplied. Keep `requestedModel` distin
 
 ## Verification scope
 
-[Database tests](../../tests/chat.test.mjs) cover isolated users, session rejection, stable ordering, role injection, duplicate IDs, concurrent appends, marked chats and cleanup. Marked chats are synthetic fixtures. Deletion operations, AI exchanges, routes and UI remain future work.
+[Database tests](../../tests/chat.test.mjs) cover isolated users, session rejection, stable ordering, role injection, duplicate IDs, concurrent appends and verified fixture cleanup. D16 tests cover scoped confirmation, owner isolation, retained rows, repeated operations, blocked context reads and both deletion scopes racing independent writers.
 
 ### Broader checks for later batches
 
