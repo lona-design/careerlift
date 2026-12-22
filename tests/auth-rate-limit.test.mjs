@@ -4,8 +4,6 @@ import crypto, { randomBytes, randomUUID } from "node:crypto";
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../generated/prisma/client.mts";
 
 // Use only the local database URL. Never use the application's HMAC keys.
 const connectionString = parseEnv(readFileSync(".env", "utf8")).DATABASE_URL;
@@ -16,8 +14,7 @@ if (!["postgres:", "postgresql:"].includes(url.protocol) ||
     url.pathname !== "/careerlift" || (url.port && url.port !== "5432")) {
   throw new Error("Expected the local CareerLift database");
 }
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString, max: 8 }) });
-after(() => db.$disconnect());
+process.env.DATABASE_URL = connectionString;
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -25,6 +22,9 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
+const { database } = await import("../server/db.mts");
+const db = database();
+after(() => db.$disconnect());
 const { admitAuthRequest } = await import("../server/auth-rate-limit.mts");
 const { issueEmailCode } = await import("../server/auth-challenge.mts");
 const { emailIdentifier, ipIdentifier, matchesCode, isExpired } = await import("../server/auth.mts");
@@ -916,3 +916,37 @@ for (const replace of [false, true]) {
     checkResponse(await f.send(), 429);
   });
 }
+
+test("application client preserves auth instants across the Kolkata date boundary", async t => {
+  const f = await verificationFixture(t);
+  const issued = Date.parse("2026-01-01T18:29:59.876Z");
+  const verified = issued + 250;
+  f.at(issued - start);
+  const input = await f.begin();
+  f.at(verified - start);
+  const result = await verifyEmailCode(db, input);
+  assert.equal(result.status, "verified");
+
+  // Compare absolute database instants too. A symmetric write/read offset
+  // could otherwise pass every JavaScript Date round-trip assertion.
+  const [row] = await db.$queryRaw`
+    SELECT current_setting('TimeZone') AS zone,
+      (extract(epoch FROM c."issuedAt") * 1000)::bigint AS issued,
+      (extract(epoch FROM c."expiresAt") * 1000)::bigint AS expires,
+      (extract(epoch FROM s."issuedAt") * 1000)::bigint AS verified,
+      (extract(epoch FROM r."admittedAt"[1]) * 1000)::bigint AS admitted,
+      s."lastActiveAt", r."admittedAt"
+    FROM "EmailCodeChallenge" c
+    JOIN "User" u ON u.email = c.email
+    JOIN "Session" s ON s."userId" = u.id
+    JOIN "AuthRateLimit" r ON r."subjectDigest" = ${emailIdentifier(email(1))}
+    WHERE c.email = ${email(1)} AND r.operation = 'REQUEST_CODE' AND r.scope = 'EMAIL'`;
+  assert.equal(row.zone, "UTC");
+  assert.equal(row.issued, BigInt(issued));
+  assert.equal(row.expires, BigInt(issued + 300_000));
+  assert.equal(row.verified, BigInt(verified));
+  assert.equal(row.admitted, BigInt(issued));
+  assert.equal(row.lastActiveAt.getTime(), verified);
+  assert.equal(row.admittedAt[0].getTime(), issued);
+  assert.equal((await f.read()).issuedAt.getTime(), issued);
+});

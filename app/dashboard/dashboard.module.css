@@ -1,5 +1,26 @@
 .header { flex-direction: row; }
-.header a:last-child { font: var(--label-medium); text-underline-offset: .22rem; }
+.links {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  font: var(--label-medium);
+  text-underline-offset: .22rem;
+}
+.links button {
+  background: #111;
+  color: white;
+  font: inherit;
+  padding: .75rem 1rem;
+}
+.links button:hover { background: #333; }
+.links button:disabled { background: #555; cursor: wait; }
+.links form { max-width: 12rem; text-align: right; }
+.links p { margin: .5rem 0 0; }
+@media (max-width: 32rem) {
+  .header { flex-wrap: wrap; }
+  .links { width: 100%; justify-content: space-between; }
+}
 .workspace {
   display: grid;
   grid-template-columns: min(24%, 16rem) minmax(0, 1fr);

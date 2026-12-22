@@ -1,3 +1,9 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { readSessionCookie } from "../../server/auth-cookie.mts";
+import { validateSession } from "../../server/auth-session.mts";
+import { database } from "../../server/db.mts";
+import Logout from "./logout";
 import Brand from "../brand";
 import History from "./history";
 import styles from "./dashboard.module.css";
@@ -12,13 +18,33 @@ export const metadata = {
   openGraph: { title, description },
 };
 
-// This preview is public. Require a server-side session before connecting private data.
-export default function DashboardPage() {
+export const dynamic = "force-dynamic";
+
+export default async function DashboardPage() {
+  const token = readSessionCookie({ cookies: await cookies() });
+  if (!token) redirect("/auth");
+
+  let session;
+  try {
+    session = await validateSession(database(), token);
+  } catch {
+    return (
+      <main className={styles.chat}>
+        <h1>We couldn’t check your session.</h1>
+        <a href="/dashboard">Try again</a>
+      </main>
+    );
+  }
+  if (!session) redirect("/auth");
+
   return (
     <>
       <header className={styles.header}>
         <Brand />
-        <a href="/">Back to Home</a>
+        <div className={styles.links}>
+          <a href="/">Back to Home</a>
+          <Logout />
+        </div>
       </header>
       <div className={styles.workspace}>
         <History />

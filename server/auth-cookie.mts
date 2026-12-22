@@ -16,7 +16,7 @@ function cookieOptions() {
   };
 }
 
-export function readSessionCookie(request: NextRequest) {
+export function readSessionCookie(request: { cookies: Pick<NextRequest["cookies"], "get"> }) {
   return request.cookies.get(cookieOptions().name)?.value;
 }
 
@@ -26,6 +26,6 @@ export function setSessionCookie(response: NextResponse, session: Verified) {
   response.cookies.set({ ...cookieOptions(), value: session.token, expires });
 }
 
-export function clearSessionCookie(response: NextResponse) {
+export function clearSessionCookie(response: { cookies: Pick<NextResponse["cookies"], "set"> }) {
   response.cookies.set({ ...cookieOptions(), value: "", expires: new Date(0), maxAge: 0 });
 }
