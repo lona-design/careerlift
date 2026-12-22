@@ -1,6 +1,7 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { hasContactDetails } from "../shared/synthetic.mts";
 import type { Prisma } from "../generated/prisma/client.mts";
 import { withValidatedSession } from "./auth-session.mts";
 import { database } from "./db.mts";
@@ -14,6 +15,23 @@ const draft = z.strictObject({
   content: z.string().refine(value => value.trim().length > 0),
 });
 type Draft = z.infer<typeof draft>;
+const syntheticDraft = draft.extend({
+  acknowledged: z.literal(true),
+  reviewedThrough: z.uuid().nullable(),
+});
+type Turn = { id: string; role: string; content: string };
+
+// Only this worker's acknowledged, committed exchanges can become outgoing history.
+const reviewed = new Map<string, string>();
+function fingerprint(messages: Turn[]) {
+  const context = messages.slice(-9).map(({ id, role, content }) => [id, role, content]);
+  return createHash("sha256").update(JSON.stringify(context)).digest("hex");
+}
+
+export function syntheticHistory(id: string, messages: Turn[]) {
+  return !messages.length || (reviewed.get(id) === fingerprint(messages) &&
+    messages.slice(-9).every(row => !hasContactDetails(row.content)));
+}
 
 class ChatError extends Error {}
 
@@ -73,7 +91,9 @@ export function readConversationContext(token: unknown, conversationId: string) 
   return contextSnapshot(token, conversationId).then(snapshot => snapshot.history);
 }
 
-function contextSnapshot(token: unknown, conversationId: string, requestId?: string) {
+function contextSnapshot(
+  token: unknown, conversationId: string, requestId?: string, reviewedThrough?: string | null,
+) {
   return authorized(token, async (tx, ownerId) => {
     await lockActiveChat(tx, ownerId, conversationId);
     if (requestId) {
@@ -89,8 +109,15 @@ function contextSnapshot(token: unknown, conversationId: string, requestId?: str
       take: 9,
       select: { id: true, role: true, content: true },
     });
+    const history = latest.reverse();
+    if (requestId && reviewedThrough !== (history.at(-1)?.id ?? null)) {
+      throw new ChatError("Conversation changed. Review the new messages.");
+    }
+    if (requestId && !syntheticHistory(conversationId, history)) {
+      throw new ChatError("Start a new synthetic chat.");
+    }
     const attempt = requestId ? await reserve(tx, ownerId, conversationId, requestId) : null;
-    return { history: latest.reverse(), attempt };
+    return { history, attempt };
   });
 }
 
@@ -174,6 +201,29 @@ export const allowanceClock = {
   },
 };
 
+const slots = [1, 2, 3];
+
+export function chatAllowance(token: unknown) {
+  return authorized(token, async (tx, ownerId) => {
+    const now = await allowanceClock.now(tx);
+    const day = ist.format(now);
+    const occupied = await tx.generationAttempt.findMany({
+      where: { ownerId, dayIst: new Date(day), OR: [
+        { state: "COMMITTED" }, { state: "RESERVED", expiresAt: { gt: now } },
+      ] },
+      select: { state: true, expiresAt: true },
+    });
+    const held = occupied.filter(row => row.state === "RESERVED");
+    const midnight = Date.parse(day + "T00:00:00+05:30") + 86_400_000;
+    return {
+      used: occupied.length - held.length, reserved: held.length,
+      available: slots.length - occupied.length,
+      resetDate: ist.format(midnight),
+      refreshIn: Math.min(midnight, ...held.map(row => row.expiresAt.getTime())) - now.getTime(),
+    };
+  });
+}
+
 async function reserve(tx: Tx, ownerId: string, conversationId: string, requestId: string) {
   // Serialize admissions across sessions and conversations, after locking the active chat.
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${ownerId}::uuid FOR NO KEY UPDATE`;
@@ -193,7 +243,7 @@ async function reserve(tx: Tx, ownerId: string, conversationId: string, requestI
   const occupied = await tx.generationAttempt.findMany({
     where: { ownerId, dayIst, slot: { not: null } }, select: { slot: true, state: true },
   });
-  const slot = [1, 2, 3].find(n => !occupied.some(row => row.slot === n));
+  const slot = slots.find(n => !occupied.some(row => row.slot === n));
   if (!slot) {
     throw new ChatError(occupied.every(row => row.state === "COMMITTED")
       ? "Daily limit reached. Resets at midnight IST." : "Allowance temporarily reserved.");
@@ -229,12 +279,13 @@ async function finish(tx: Tx, id: string, result: Answer | OpenRouterError | und
 }
 
 export async function sendMessage(token: unknown, input: unknown, requestId: unknown) {
-  const parsed = draft.safeParse(input);
+  const parsed = syntheticDraft.safeParse(input);
   const key = z.uuid().safeParse(requestId);
   if (!parsed.success || !key.success) throw new ChatError("Invalid message.");
   const { conversationId, content } = parsed.data;
+  if (hasContactDetails(content)) throw new ChatError("Remove contact details.");
   const id = key.data.toLowerCase();
-  const { history, attempt } = await contextSnapshot(token, conversationId, id);
+  const { history, attempt } = await contextSnapshot(token, conversationId, id, parsed.data.reviewedThrough);
   if (!attempt) throw new ChatError("Reservation unavailable.");
   const tail = history.at(-1)?.id;
   const current = { id, role: "user" as const, content };
@@ -244,7 +295,7 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
     result = answer;
 
     // Only the adapter's complete visible answer crosses the persistence boundary.
-    return await authorized(token, async (tx, ownerId) => {
+    const committed = await authorized(token, async (tx, ownerId) => {
       await lockActiveChat(tx, ownerId, conversationId);
       const last = await tx.message.findFirst({
         where: { conversationId },
@@ -264,6 +315,10 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
       await finish(tx, attempt.id, answer, true);
       return reply;
     });
+    reviewed.delete(conversationId);
+    if (reviewed.size >= 256) reviewed.delete(reviewed.keys().next().value!);
+    reviewed.set(conversationId, fingerprint([...history, current, committed]));
+    return committed;
   } catch (error) {
     if (error instanceof OpenRouterError) result = error;
     try {

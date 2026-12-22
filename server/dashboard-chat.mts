@@ -2,11 +2,15 @@ import "server-only";
 import { z } from "zod";
 import { readMessages, sendMessage } from "./chat.mts";
 
-export function sendingEnabled() {
-  return process.env.NODE_ENV === "development" && process.env.CAREERLIFT_DEV_CHAT === "enabled";
-}
+export const developmentChat = {
+  enabled() {
+    return process.env.NODE_ENV === "development" && process.env.CAREERLIFT_DEV_CHAT === "enabled";
+  },
+};
 
 const submission = z.strictObject({
+  acknowledged: z.literal(true),
+  reviewedThrough: z.uuid().nullable(),
   requestId: z.uuid().toLowerCase(),
   conversationId: z.uuid(),
   content: z.string().refine(text => text.trim().length > 0),
@@ -14,7 +18,7 @@ const submission = z.strictObject({
 
 // Return only an acknowledgement. The Dashboard reads committed rows afresh.
 export async function submitMessage(token: unknown, input: unknown) {
-  if (!sendingEnabled()) return false;
+  if (!developmentChat.enabled()) return false;
   const parsed = submission.safeParse(input);
   if (!parsed.success) return false;
   const { requestId, ...draft } = parsed.data;

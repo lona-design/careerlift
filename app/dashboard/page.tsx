@@ -3,12 +3,12 @@ import { redirect } from "next/navigation";
 import { readSessionCookie } from "../../server/auth-cookie.mts";
 import { validateSession } from "../../server/auth-session.mts";
 import { database } from "../../server/db.mts";
-import { sendingEnabled } from "../../server/dashboard-chat.mts";
+import { developmentChat } from "../../server/dashboard-chat.mts";
 import Composer from "./composer";
 import Logout from "./logout";
 import Brand from "../brand";
 import { Suspense } from "react";
-import { listConversations, readMessages } from "../../server/chat.mts";
+import { chatAllowance, listConversations, readMessages, syntheticHistory } from "../../server/chat.mts";
 import History, { DeleteChat } from "./history";
 import styles from "./dashboard.module.css";
 
@@ -70,6 +70,7 @@ async function Workspace({ token, selected }: { token: string; selected?: string
   }));
   const active = items?.find(item => item.id === selected);
   const messages = active ? await readMessages(token, active.id).catch(() => null) : null;
+  const allowance = await chatAllowance(token).catch(() => null);
 
   return (
       <div className={styles.workspace}>
@@ -101,7 +102,10 @@ async function Workspace({ token, selected }: { token: string; selected?: string
               <p>Turn your projects and skills into a first CV, polish a draft or write a cover letter for a job you want.</p>
             </>
           )}
-          <Composer key={active?.id} id={messages ? active?.id : undefined} enabled={sendingEnabled()}>
+          <Composer key={active?.id} id={messages ? active?.id : undefined}
+            enabled={developmentChat.enabled()} allowance={allowance}
+            lastId={messages?.at(-1)?.id ?? null}
+            reviewed={!!active && !!messages && syntheticHistory(active.id, messages)}>
               <button disabled aria-describedby="preview">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M20 12 11 21A6 6 0 0 1 2.5 12.5L13 2a4 4 0 0 1 5.7 5.7L8.5 18a2 2 0 0 1-2.8-2.8L15 6"/>

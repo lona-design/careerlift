@@ -100,7 +100,11 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.chat .notice { max-width: none; font: var(--body-small); }
+.safety { display: grid; gap: .65rem; margin-bottom: 1rem; font: var(--body-small); }
+.safety p { max-width: none; margin: 0; font: inherit; }
+.safety label { display: flex; align-items: start; gap: .6rem; cursor: pointer; }
+.safety input { flex: none; width: 1.2rem; height: 1.2rem; accent-color: #111; margin: 0; }
+.safety input:focus-visible { outline: .15rem solid #111; outline-offset: .15rem; }
 @media (max-width: 44rem) {
   .header .brand { font: var(--title-medium); }
   .workspace { display: block; min-height: auto; }

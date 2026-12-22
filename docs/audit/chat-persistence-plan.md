@@ -73,7 +73,17 @@ The caller supplies a stable UUID separately from the strict conversation ID and
 
 **D18, owner-approved Q05 submission recovery.** Keep a failed draft in the current composer, show an error and allow editing or manual retry. An unchanged retry reuses the UUID. After a lost response the server checks for a matching committed exchange before acknowledging a duplicate. Refresh from owned history on success. Navigation discards unsent local drafts.
 
-Sending defaults off. Only the server in development with `CAREERLIFT_DEV_CHAT=enabled` accepts submissions. Keep sending disabled pending synthetic-only safeguards and separate activation. Test with mocked generation only.
+### Local synthetic chat safeguards (D19)
+
+Sending defaults off and is unavailable in production. Only after separate owner authorisation and verification of free access, run `CAREERLIFT_DEV_CHAT=enabled npm run dev` for one local session. Stop it and restart normally to disable. Uploads and voice stay off.
+
+Start empty. Before sending, review the draft and recent history and acknowledge that both are fictional. OpenRouter and Liquid may retain the submitted text and use it for training. Never include real CVs, identifying details or confidential material.
+
+The server checks the acknowledged last message under the conversation lock. For nonempty history it requires an exact fingerprint of the outgoing nine-message window from acknowledged exchanges committed by this worker. A restart, cache eviction (256 chats) or unknown history blocks reuse. Start a new chat instead. Review again after each new reply.
+
+Acknowledgement relies on the tester. Checks for @ signs, HTTP links and long number patterns cover the draft and outgoing history, including assistant text. They can flag harmless text and miss names, secrets or disguised identifiers. They cannot prove that text is synthetic.
+
+The Dashboard shows a database snapshot on load, return to the tab, submission and scheduled expiry or midnight refresh. Other devices can change availability between reads. Only a server reservation admits a new request. Unchanged retries can still recover a saved pair after exhaustion.
 
 ### Broader checks for later batches
 
