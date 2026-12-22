@@ -1,10 +1,10 @@
 import Brand from "../brand";
-import AuthPreview from "./auth-preview";
+import AuthForm from "./auth-preview";
 import styles from "./auth.module.css";
 
 const title = "Sign up or log in | CareerLift";
 const description =
-  "Preview CareerLift’s sign-up, login and email code screens. Email sign-in is not connected yet.";
+  "Sign up or log in to CareerLift with a six-digit email code.";
 
 export const metadata = {
   title,
@@ -20,8 +20,8 @@ export default function AuthPage() {
         <a href="/">Back to Home</a>
       </header>
       <main className={styles.auth}>
-        <small>Account preview</small>
-        <AuthPreview />
+        <small>CareerLift account</small>
+        <AuthForm />
       </main>
     </>
   );

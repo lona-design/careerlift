@@ -32,18 +32,23 @@
   letter-spacing: .5rem;
 }
 .field div:not(:empty) { margin-top: .65rem; font: var(--label-medium); }
-.auth button:disabled {
+.auth fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.auth strong { overflow-wrap: anywhere; }
+.auth button:disabled { cursor: not-allowed; color: #555; }
+.auth form button[type="submit"] {
   font: var(--label-large);
   width: 100%;
-  background: #555;
+  background: #111;
+  text-decoration: none;
   color: white;
-  cursor: not-allowed;
   padding: 1rem;
   margin-bottom: .75rem;
 }
 .auth button:enabled { padding: .8rem .6rem; font-weight: bold; }
 .auth div > button { margin-left: .5rem; }
-.auth button.preview { margin-top: .65rem; font-weight: normal; }
+.auth form button[type="submit"]:disabled { background: #555; }
+.auth form button[type="submit"]:enabled:hover { background: #333; }
+.status:not(:empty) { margin: .75rem auto; font: var(--label-large); }
 @media (max-width: 44rem) {
   .auth { margin-top: 3rem; }
   .auth h1 { font: var(--headline-small); }
