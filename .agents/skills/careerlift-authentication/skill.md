@@ -42,17 +42,20 @@ Editing static content or styling that does not affect authentication.
 
 ## Done checklist
 - [x] Q07 settings are owner-approved and recorded in PRD D12 and agent.md.
-- [ ] Code expiry, replacement, single use, attempt limits, resend delay and both session timeouts pass tests.
-- [ ] Invalid and expired codes cannot create sessions.
-- [ ] Authentication routes validate inputs and enforce rate limits.
-- [ ] Logged-out users cannot access private data.
-- [ ] Logout invalidates the session.
+- [x] Code expiry, replacement, single use, attempt limits, resend delay and both session timeouts pass tests.
+- [x] Invalid and expired codes cannot create sessions.
+- [x] Authentication routes validate inputs and enforce rate limits.
+- [x] The Dashboard rejects logged-out users.
+- [ ] Verify ownership isolation when private chat and media endpoints exist.
+- [x] Logout invalidates the session.
 - [ ] Required accessibility checks pass.
-- [ ] Owner-run migrations are verified where needed.
-- [ ] Relevant tests pass and no secrets appear in evidence.
+- [x] Owner-run migrations are verified where needed.
+- [x] Prior local authentication tests passed, including concurrency and both logout paths.
+- [ ] Review submission evidence for secrets before sharing.
 
 ## Short example
 When fixing logged-out chat access, inspect the server session check, add the required rejection and verify that the response contains no private chat data.
 
 ## Pending decisions
-Retention, cleanup, secret rotation, private email configuration and the four Q11 classroom ARIA requirements remain pending. Local database connectivity was verified separately. Runtime authentication and concurrency tests remain pending.
+[Phase 3 local functional acceptance passed](../../../docs/audit/phase-3-review.md). The owner reported live code and welcome-email delivery.
+The four Q11 classroom ARIA requirements, retention, cleanup, secret rotation, production proxy configuration and Q10 tooling acceptance remain open.

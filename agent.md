@@ -1,6 +1,6 @@
 # CareerLift — Agent Instructions
 
-Status: Phase 1 documentation reconciled. Local findings are saved in docs/audit/workspace-test.md.
+Phase 3 local functional acceptance passed. See the [Phase 3 review](docs/audit/phase-3-review.md) for evidence, open items and Phase 4 prerequisites.
 Owner: Ananya Bhuyan.
 Budget: INR 0 of additional owner spending, explicitly required by the owner.
 
@@ -54,8 +54,8 @@ Budget: INR 0 of additional owner spending, explicitly required by the owner.
 ### Setup and workflow
 
 - The owner reports Git or a GitHub repository is already set up; inspect status, branch and remote before creating anything.
-- npm is available. No lockfile was found. Follow an existing lockfile if present in the intended checkout, otherwise use npm as the proposed default and record the choice.
-- PostgreSQL tools were absent from the checked PATH. Verify availability before database setup and plan local PostgreSQL to avoid hosting charges.
+- Use npm and the existing package-lock.json.
+- Local authentication uses Prisma and PostgreSQL. The owner applied both authentication migrations.
 - Do not assume Docker, Node.js, npm or PostgreSQL is installed or running.
 - Current working preference is ChatGPT planning with Codex and VS Code; do not claim instructor approval for tooling substitution without evidence.
 - Each implementation step is at most one feature and 300 changed lines.
@@ -78,7 +78,7 @@ Budget: INR 0 of additional owner spending, explicitly required by the owner.
 
 ### Q07 authentication settings
 
-Owner-approved on 21 December 2026 under PRD D12. Phase 3 implementation and testing remain pending.
+Owner-approved on 21 December 2026 under PRD D12. Local checks covered the approved settings.
 
 - Expire each email code 5 minutes after issuance. Wait 60 seconds per normalized email before resending.
 - Allow at most 5 incorrect attempts per code across devices. Invalidate the code on the fifth failure and immediately after successful use or replacement.
@@ -133,4 +133,4 @@ Owner-approved on 21 December 2026 under PRD D12. Phase 3 implementation and tes
 - [x] PRD v0.3 and conflict-audit text are supplied; this agent draft now references v0.3.
 - [x] Verified skill citations and absence of older PRDs, updated the audit log and saved the local workspace test.
 - [ ] Gemini free-tier eligibility and no-owner-cost DeepSeek access remain unverified; the owner deferred API setup until integration.
-- [ ] This working draft is not approval to begin application coding.
+- [ ] Q10 tooling acceptance, four Q11 classroom ARIA requirements and production proxy configuration remain open.

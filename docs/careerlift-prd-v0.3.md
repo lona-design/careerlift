@@ -94,7 +94,7 @@ Home → Get started → Email → Request code → Valid code → Dashboard →
 - If either limit blocks a request, return HTTP 429 with a retry delay. Apply the same response to resend throttling.
 - End sessions after 30 minutes idle or 8 hours absolute from sign-in, whichever comes first. Invalidate the session immediately on logout.
 
-These settings are mirrored in [agent.md](../agent.md#q07-authentication-settings). Implementation and verification remain pending.
+These settings are mirrored in [agent.md](../agent.md#q07-authentication-settings). D12, D13 and D14 passed [local functional acceptance](audit/phase-3-review.md).
 
 ### Features and acceptance
 
@@ -132,7 +132,7 @@ Outside MVP: native apps, extra languages, payments/subscriptions, job search, a
 
 Use Next.js, TypeScript, Prisma and PostgreSQL; Gemini and DeepSeek; Gemini SDK and an OpenAI-compatible SDK for DeepSeek; Zod and Nodemailer as required by the brief. Browser media APIs support voice. Verify versions and conversion tooling before use. All model calls and credentials remain server-side. This document contains no database design.
 
-Run locally; no hosting or domain purchase is needed for the assignment's local demo. Local PostgreSQL is the planned database option, subject to checking the machine. Node.js and npm were found locally. The project package manager and database connection remain unconfirmed.
+Run locally; no hosting or domain purchase is needed for the assignment's local demo. The project uses npm and Prisma with local PostgreSQL. Prior authentication tests exercised the database connection.
 
 The budget is settled at INR 0. Gemini free-tier eligibility and an active no-owner-cost DeepSeek endpoint are not verified. OpenRouter was investigated, but a free-labelled webpage did not establish a working free endpoint. Do not treat it as selected or usable. Direct-provider or third-party API access needs actual verification before live testing. Do not silently change the required model/provider, enable billing or make a paid fallback call. If acceptable free access cannot be established, the integration remains blocked; local context and independent development can continue.
 
@@ -169,7 +169,7 @@ This PRD owns product scope, approved decisions and acceptance. [agent.md](../ag
 | [agent.md](../agent.md) | Root file verified locally. It references v0.3. |
 | [Five skills](../.agents/skills/) | Verified all five saved files, sections and v0.3 excerpts. |
 | [Workspace test](audit/workspace-test.md) | Local findings saved, including outstanding setup checks. |
-| [Evidence](evidence/careerlift-evidence.md) | Future owner-authored results, screenshots and settings; not completed. |
+| Planned evidence file `docs/evidence/careerlift-evidence.md` | Future owner-authored results, screenshots and settings; not completed. |
 
 ## Layer 5 — When and what if
 
@@ -217,7 +217,7 @@ Also check denied microphone permission, unsupported formats, lost connectivity,
 | Q04 | Do OCR/transcription consume allowance? Do completed refusals/clarifications count? What limits protect preprocessing? | Resolve before affected request/accounting flows; voice still checks login and allowance. |
 | Q05 | How are partial output, recovery and failed-message persistence handled? | Resolve before streaming/fallback implementation; preserve D08. |
 | Q06 | What are image/audio/log/backup retention and physical deletion policies? | Resolve before affected storage/deletion; no unverified erasure promises. |
-| Q07 | Resolved by owner approval of D12 on 21 December 2026. | Recorded in agent.md. Verify enforcement in Phase 3. |
+| Q07 | Resolved by owner approval of D12 on 21 December 2026. | Recorded in agent.md. Local Phase 3 checks verified enforcement. |
 | Q08 | Does the 2MB rejection apply after browser shrinking? A07 recommends yes. | Resolve before uploads and tests; do not claim instructor confirmation. |
 | Q09 | How are tokens attributed to messages, classifier calls and failed attempts? | Resolve before usage persistence; preserve actual usage and avoid fabricated or double-counted totals. |
 | Q10 | Is the agreed Codex/VS Code workflow accepted for this assignment? | Document before claiming literal compliance with named tools. |
@@ -265,4 +265,4 @@ The 4–6 minute voice demo must show, in order: context files; code signup/logo
 - [x] Updated the conflict-audit change log with verified edits.
 - [x] Saved the local workspace test. Dependent build steps still require their outstanding decisions.
 
-v0.3 is the sole active PRD. Documentation checks are complete. Scaffold setup and feature verification remain outstanding.
+v0.3 is the sole active PRD. Documentation checks are complete. Local Phase 3 authentication passed. Classroom ARIA checks, AI integration and assignment acceptance remain open.
