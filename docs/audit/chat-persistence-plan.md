@@ -85,6 +85,18 @@ Acknowledgement relies on the tester. Checks for @ signs, HTTP links and long nu
 
 The Dashboard shows a database snapshot on load, return to the tab, submission and scheduled expiry or midnight refresh. Other devices can change availability between reads. Only a server reservation admits a new request. Unchanged retries can still recover a saved pair after exhaustion.
 
+### Synthetic Dashboard response review
+
+**Owner-reported live result.** Two sends succeeded. The Dashboard showed two requests used and one remaining. Persistence after a browser refresh was not verified in this review.
+
+**Response quality.** The owner reported literal `**`, a needless correction of the valid spelling “organise”, an explanation claiming an article had been removed when it had not, and alternatives implying planning or coordination beyond the supplied facts. These are model-compliance failures. Removing formatting markers would leave factual errors intact.
+
+**Application check.** The [Dashboard prompt regression](../../tests/dashboard-prompt.test.mjs) exercises the Server Action through the OpenRouter adapter with in-memory storage and mocked HTTP. It checks the first request and a follow-up against the [saved recruiter prompt](../prompts/recruiter-system-prompt.txt). The prompt is the first and only system message, with unchanged text. The Dashboard displays visible answer text directly. This verifies request construction, without establishing live model quality or how the provider processed the earlier requests.
+
+**Owner-approved, AI-assisted prompt revision.** The owner approved the following AI-assisted addition. It was appended to the saved recruiter prompt with all existing instructions preserved. Live response quality with this revision remains unverified.
+
+> Use plain text only. Do not use Markdown or asterisks. Preserve valid British and Indian English spellings such as ‘organise’. Keep the same level of responsibility in every alternative. If someone helped, do not imply they planned, coordinated or led the work unless they said so. Before explaining an edit, compare the original and revision. Describe only changes you actually made. If the original is correct, say so and label any stylistic suggestion as optional.
+
 ### Broader checks for later batches
 
 - Use two synthetic users and sessions, isolated UUIDs and a mocked provider. Verify owner reload and listing isolation. Attempt foreign reads, context generation, appends, single deletion and bulk deletion. Reject logged-out and expired sessions. Assert no provider invocation on denied reads.
