@@ -101,6 +101,12 @@ The Dashboard shows a database snapshot on load, return to the tab, submission a
 
 **Formatting regression.** The [synthetic reply fixture](../../tests/fixtures/college-event.mjs) preserves the observed text and line breaks. New assistant messages lose paired emphasis delimiters before storage. The Dashboard renders the saved text directly. User messages and existing records stay unchanged. A mocked generation with isolated local storage verified that the returned, saved and rendered reply matched. This check covers formatting only. It cannot establish factual accuracy or broader coaching quality.
 
+### Interrupted streams (D20)
+
+The owner approved incomplete labels for partial answers, editable original drafts and manual retry only. Save only completed exchanges. Release failed reservations without a daily charge and retain reported usage with unknown fields null. Never automatically retry or fall back.
+
+The server adapter emits incomplete text fragments and requires both a stop finish and the final stream marker for success. See the [streaming guide](https://openrouter.ai/docs/api_reference/streaming) and [usage and finish fields](https://openrouter.ai/docs/api_reference/overview). The Dashboard still uses non-streaming generation. Future integration must connect the stream to D18–D19 accounting, display incomplete status and handle cancellation.
+
 ### Broader checks for later batches
 
 - Use two synthetic users and sessions, isolated UUIDs and a mocked provider. Verify owner reload and listing isolation. Attempt foreign reads, context generation, appends, single deletion and bulk deletion. Reject logged-out and expired sessions. Assert no provider invocation on denied reads.
@@ -113,5 +119,5 @@ The Dashboard shows a database snapshot on load, return to the tab, submission a
 
 - **Q02–Q03.** Model choices, routing, first drafts, classifier settings, default and backup choices.
 - **Q04 and Q09.** Preprocessing allowance and classifier accounting remain open. D19 settles local text generation.
-- **Streaming.** Interrupted streams and fallback recovery remain unresolved.
+- **Fallback.** Future assignment backup recovery remains unresolved. D20 governs local streams.
 - **Q06.** Physical deletion, media, log and backup retention and cleanup. No retention period or provider erasure guarantee is assumed.

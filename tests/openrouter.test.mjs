@@ -11,7 +11,7 @@ const hooks = registerHooks({
     return next(specifier, context);
   },
 });
-const { openrouter, OpenRouterError } = await import("../server/openrouter.mts");
+const { openrouter, streamingOpenRouter, OpenRouterError } = await import("../server/openrouter.mts");
 const { requestAnswer } = await import("../server/ai-context.mts");
 hooks.deregister();
 
@@ -123,3 +123,117 @@ for (const [name, code, data] of [
 test("bad JSON", t => failure(t, "malformed", async () => new Response("private")));
 test("timeout", t => failure(t, "timeout", async () => { throw new DOMException("private", "TimeoutError"); }));
 test("network failure", t => failure(t, "unavailable", async () => { throw new Error("private"); }));
+
+const done = "data: [DONE]\n\n";
+function frame(delta, finish_reason = null, extra = {}) {
+  const choices = [{ index: 0, delta, finish_reason }];
+  return "data: " + JSON.stringify({ model, provider: "Liquid", choices, ...extra }) + "\r\n\r\n";
+}
+const visible = frame({ content: "CV ✍🏽" });
+const stop = frame({}, "stop");
+
+function mockStream(t, source, hold = false) {
+  const cancel = t.mock.fn();
+  let controller;
+  const body = new ReadableStream({
+    start(stream) {
+      controller = stream;
+      for (const byte of new TextEncoder().encode(source)) stream.enqueue(Uint8Array.of(byte));
+      if (!hold) stream.close();
+    },
+    cancel,
+  });
+  const transport = t.mock.method(globalThis, "fetch", async () => new Response(body));
+  return { body, cancel, transport, controller };
+}
+
+test("stream splits Unicode and SSE, ignores reasoning and keeps the final usage once", async t => {
+  const hidden = frame({ role: "assistant", content: null, reasoning: "private", reasoning_details: ["private"] });
+  const trailer = frame({}, "stop", { usage }).replace(',"choices"', ',\r\ndata: "choices"');
+  const source = ": OPENROUTER PROCESSING\r\n\r\n" + hidden + visible + frame({ content: "!" }) + stop + trailer + done;
+  const { transport, body, cancel } = mockStream(t, source, true);
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  const parts = [];
+  const result = await streamingOpenRouter(part => parts.push(part)).generate(input);
+  assert.deepEqual(parts, [{ status: "incomplete", text: "CV ✍🏽" }, { status: "incomplete", text: "!" }]);
+  assert.deepEqual(result, {
+    text: "CV ✍🏽!", requestedModel: model, returnedModel: model, provider: "Liquid",
+    usage: { promptTokens: 301, completionTokens: 689, thinkingTokens: 680,
+      cachedTokens: 0, totalTokens: 990, cost: 0 },
+  });
+  const request = JSON.parse(transport.mock.calls[0].arguments[1].body);
+  assert.deepEqual(request, {
+    model, stream: true, max_tokens: 1024,
+    messages: [{ role: "system", content: input.systemInstruction }, ...input.messages],
+    provider: { only: ["liquid"], order: ["liquid"], allow_fallbacks: false,
+      max_price: { prompt: 0, completion: 0, request: 0 } },
+  });
+  assert.equal(timeout.mock.calls[0].arguments[0], 20_000);
+  assert.equal(body.locked, false);
+  assert.equal(cancel.mock.callCount(), 1);
+});
+
+test("multiple events in one chunk complete with unknown usage", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(visible + stop + done));
+  const result = await streamingOpenRouter(() => {}).generate(input);
+  assert.equal(result.text, "CV ✍🏽");
+  assert.ok(Object.values(result.usage).every(value => value === null));
+});
+
+const lastUsage = 'data: {"choices":[],"usage":{"completion_tokens":7}}\n\n';
+for (const [name, source, code, reported] of [
+  ["truncation", visible + frame({}, "length") + lastUsage + done, "truncated", 7],
+  ["provider outage", visible + frame({}, "error", { error: { code: 502, message: "private" }, usage }), "unavailable", 689],
+  ["provider error", visible + frame({}, "error"), "provider"],
+  ["quota", 'data: {"error":{"code":429}}\n\n', "quota"],
+  ["bad JSON", visible + "data: {private}\n\n", "malformed"],
+  ["invalid content", frame({ content: 4 }, null, { usage }), "malformed", 689],
+  ["unexpected late content", visible + stop + frame({ content: "private" }) + done, "malformed"],
+  ["wrong model", frame({ content: "private" }, null, { model: "other" }), "malformed"],
+  ["wrong provider", frame({ content: "private" }, null, { provider: "other" }), "malformed"],
+  ["paid", frame({ content: "private" }, null, { usage: { cost: 1 } }), "provider"],
+  ["inline trace", frame({ content: "<th" }) + frame({ content: "ink>private" }), "malformed"],
+  ["reasoning alone", frame({ reasoning: "private" }) + stop + done, "empty"],
+  ["unfinished", visible + done, "incomplete"],
+  ["missing sentinel", visible + stop, "incomplete"],
+  ["EOF", visible + "data: {", "incomplete"],
+]) {
+  test("stream rejects " + name, async t => {
+    const { body, transport } = mockStream(t, source);
+    const parts = [];
+    await assert.rejects(streamingOpenRouter(p => parts.push(p)).generate(input), error => {
+      assert.ok(error instanceof OpenRouterError);
+      assert.equal(error.code, code);
+      assert.equal(error.usage.completionTokens, reported ?? null);
+      assert.ok(!JSON.stringify(error).includes("private"));
+      return true;
+    });
+    assert.deepEqual(parts.map(p => p.text), source.startsWith(visible) ? ["CV ✍🏽"] : []);
+    assert.equal(transport.mock.callCount(), 1);
+    assert.equal(body.locked, false);
+  });
+}
+
+for (const code of ["timeout", "cancelled", "incomplete"]) {
+  test("stream releases a pending reader on " + code, async t => {
+    const { body, controller, cancel } = mockStream(t, frame({ content: "draft" }, null, { usage }), true);
+    const abort = new AbortController();
+    if (code === "timeout") t.mock.method(AbortSignal, "timeout", () => abort.signal);
+    const started = Promise.withResolvers();
+    const stream = streamingOpenRouter(started.resolve, code === "cancelled" ? abort.signal : undefined);
+    const result = stream.generate(input);
+    assert.equal((await started.promise).text, "draft");
+    if (code === "incomplete") controller.error(Error("private"));
+    else abort.abort();
+    await assert.rejects(result, error => error.code === code && error.usage.completionTokens === 689);
+    assert.equal(body.locked, false);
+    if (code !== "incomplete") assert.equal(cancel.mock.callCount(), 1);
+  });
+}
+
+test("already cancelled streams never start a request", async t => {
+  const transport = t.mock.method(globalThis, "fetch");
+  const stream = streamingOpenRouter(() => {}, AbortSignal.abort());
+  await assert.rejects(stream.generate(input), { code: "cancelled" });
+  assert.equal(transport.mock.callCount(), 0);
+});

@@ -30,6 +30,7 @@ function usageOf(data: z.infer<typeof usageSchema>) {
 }
 
 type Failure = "configuration" | "authentication" | "quota" | "timeout" |
+  "truncated" | "cancelled" |
   "unavailable" | "malformed" | "incomplete" | "empty" | "provider";
 
 export class OpenRouterError extends Error {
@@ -92,12 +93,135 @@ function normalize(raw: unknown, status: number) {
   return { text, requestedModel: model, returnedModel, provider, usage };
 }
 
-export const openrouter: AnswerProvider<ReturnType<typeof normalize>> = {
+type Preview = (fragment: { status: "incomplete"; text: string }) => void;
+type Provider = AnswerProvider<ReturnType<typeof normalize>>;
+
+// SSE lines may end in LF, CR or CRLF. Network boundaries have no framing meaning.
+async function* events(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let line = "";
+  let cr = false;
+  const data: string[] = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    let decoded;
+    try {
+      decoded = decoder.decode(value, { stream: true });
+    } catch {
+      throw new SyntaxError();
+    }
+    for (const char of decoded) {
+      const skip = cr && char === "\n";
+      cr = char === "\r";
+      if (skip) continue;
+      if (++size > 262144) throw new SyntaxError();
+      if (!cr && char !== "\n") {
+        line += char;
+        continue;
+      }
+      if (!line) {
+        if (data.length) yield data.join("\n");
+        data.length = 0;
+        size = 0;
+      } else if (/^data(:|$)/.test(line)) {
+        data.push(line.replace(/^data:? ?/, ""));
+      } else if (!/^(:|event:|id:|retry:)/.test(line)) throw new SyntaxError();
+      line = "";
+    }
+  }
+}
+
+const streamMetadata = payload.omit({ choices: true, error: true }).partial();
+const chunk = z.object({
+  error: z.object({ code: z.number().optional() }).nullish(),
+  choices: z.array(z.object({
+    index: z.literal(0).optional(),
+    error: z.object({}).nullish(),
+    finish_reason: z.string().nullish(),
+    delta: z.object({ role: z.literal("assistant").optional(), content: z.string().nullish() }).optional(),
+  })).max(1).optional(),
+});
+
+async function readStream(response: Response, emit: Preview, signal: AbortSignal, timeout: AbortSignal) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new OpenRouterError("incomplete");
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener("abort", cancel, { once: true });
+  let usage = usageOf(null);
+  let returnedModel: typeof model | undefined;
+  let provider: "Liquid" | undefined;
+  let finish: string | undefined;
+  let text = "";
+  let pending = "";
+  const fail = (code: Failure) => new OpenRouterError(code, usage, { model: returnedModel, provider });
+  try {
+    signal.throwIfAborted();
+    for await (const data of events(reader)) {
+      signal.throwIfAborted();
+      if (data === "[DONE]") {
+        if (finish !== "stop") break;
+        if (!returnedModel || !provider) throw fail("malformed");
+        if (!text.trim()) throw fail("empty");
+        if (pending) emit({ status: "incomplete", text: pending });
+        return { text: text.trim(), requestedModel: model, returnedModel, provider, usage };
+      }
+      // Preserve valid accounting even if the accompanying choice is malformed.
+      const raw: unknown = JSON.parse(data);
+      const meta = streamMetadata.safeParse(raw);
+      if (!meta.success) throw fail("malformed");
+      returnedModel ??= meta.data.model;
+      provider ??= meta.data.provider;
+      if (meta.data.usage) usage = usageOf(meta.data.usage);
+      const event = chunk.safeParse(raw);
+      if (!event.success) throw fail("malformed");
+      const part = event.data;
+      const choice = part.choices?.[0];
+      if (part.error || choice?.error || choice?.finish_reason === "error") {
+        throw fail(failure(part.error?.code ?? 0));
+      }
+      if (usage.cost !== null && usage.cost !== 0) throw fail("provider");
+      if (!choice && meta.data.usage) continue;
+      if (!choice || (!choice.delta && !choice.finish_reason)) throw fail("malformed");
+      const content = choice.delta?.content ?? "";
+      // The final usage frame can repeat the finish reason with an empty delta.
+      if (finish && (content || choice.finish_reason !== finish)) throw fail("malformed");
+      finish = choice.finish_reason ?? finish;
+      if (finish && finish !== "stop" && finish !== "length") throw fail("provider");
+      if (!content) continue;
+      if (!returnedModel || !provider) throw fail("malformed");
+      if (text.length + content.length > 65536) throw fail("malformed");
+      // Hold a potential inline reasoning tag across deltas before exposing any of it.
+      pending += content;
+      if (/<\s*(?:\/\s*)?(?:think|reasoning|analysis)/i.test(pending)) throw fail("malformed");
+      text += content;
+      const hold = pending.lastIndexOf("<");
+      const end = hold >= 0 && hold > pending.lastIndexOf(">") ? hold : pending.length;
+      if (end) emit({ status: "incomplete", text: pending.slice(0, end) });
+      pending = pending.slice(end);
+    }
+  } catch (error) {
+    if (error instanceof OpenRouterError) throw error;
+    if (error instanceof SyntaxError) throw fail("malformed");
+    if (error instanceof Error && error.name === "TimeoutError") throw fail("timeout");
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+  if (signal.aborted) throw fail(timeout.aborted ? "timeout" : "cancelled");
+  throw fail(finish === "length" ? "truncated" : "incomplete");
+}
+
+const adapter = (stream?: { emit: Preview; signal?: AbortSignal }): Provider => ({
   async generate({ systemInstruction, messages }) {
     const key = process.env.OPENROUTER_API_KEY?.trim();
     if (!key || /\s/.test(key)) throw new OpenRouterError("configuration");
-    const signal = AbortSignal.timeout(20_000);
+    const timeout = AbortSignal.timeout(20_000);
+    const signal = stream?.signal ? AbortSignal.any([stream.signal, timeout]) : timeout;
     try {
+      signal.throwIfAborted();
       const response = await fetch(endpoint, {
         method: "POST",
         signal,
@@ -108,7 +232,7 @@ export const openrouter: AnswerProvider<ReturnType<typeof normalize>> = {
           model,
           messages: [{ role: "system", content: systemInstruction }, ...messages],
           max_tokens: 1024,
-          stream: false,
+          stream: !!stream,
           provider: {
             only: ["liquid"],
             order: ["liquid"],
@@ -117,14 +241,19 @@ export const openrouter: AnswerProvider<ReturnType<typeof normalize>> = {
           },
         }),
       });
+      if (stream && response.ok) return await readStream(response, stream.emit, signal, timeout);
       const raw = response.ok ? await response.json() : await response.json().catch(() => null);
       return normalize(raw, response.status);
     } catch (error) {
       if (error instanceof OpenRouterError) throw error;
+      if (signal.aborted && !timeout.aborted) throw new OpenRouterError("cancelled");
       if (signal.aborted || (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))) {
         throw new OpenRouterError("timeout");
       }
       throw new OpenRouterError(error instanceof SyntaxError ? "malformed" : "unavailable");
     }
   },
-};
+});
+
+export const openrouter = adapter();
+export const streamingOpenRouter = (emit: Preview, signal?: AbortSignal) => adapter({ emit, signal });
