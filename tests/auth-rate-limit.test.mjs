@@ -16,8 +16,18 @@ if (!["postgres:", "postgresql:"].includes(url.protocol) ||
 }
 process.env.DATABASE_URL = connectionString;
 
+// Direct route tests have no Next.js request lifecycle. Hold callbacks until
+// the test explicitly finishes the response, without changing production code.
+const lifecycle = "data:text/javascript," + encodeURIComponent(`
+  import { mock } from "node:test";
+  export const after = mock.fn();
+`);
+const { after: scheduled } = await import(lifecycle);
 const hooks = registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === "next/server" && context.parentURL?.endsWith("/api/auth/verify/route.ts")) {
+      return { url: lifecycle, shortCircuit: true };
+    }
     if (specifier === "server-only") return { url: "data:text/javascript,", shortCircuit: true };
     return next(specifier, context);
   },
@@ -694,6 +704,9 @@ async function verifyRouteFixture(t, handler = verifyPost) {
   const f = await verificationFixture(t);
   const key = randomBytes(32).toString("hex");
   process.env.AUTH_PROXY_KEY = key;
+  scheduled.mock.resetCalls();
+  t.after(() => scheduled.mock.resetCalls());
+  const sendMail = mockMail(t);
   const verifying = handler === verifyPost;
   const path = verifying ? "/api/auth/verify" : "/api/auth/request-code";
   const { ip: peer, ...input } = verifying ? await f.begin() : {
@@ -712,7 +725,7 @@ async function verifyRouteFixture(t, handler = verifyPost) {
       body: typeof body === "string" ? body : JSON.stringify(body),
     }));
   }
-  return { ...f, input, send };
+  return { ...f, input, send, sendMail };
 }
 
 test("verify preserves leading zeros and issues a committed session cookie only once", async t => {
@@ -818,19 +831,25 @@ test("verify suppresses database errors and rolls back before cookie issuance", 
   checkResponse(await f.send(), 503);
   assert.equal(await f.sessionCount(), 0);
   assert.equal(await f.user(), null);
+  assert.equal(scheduled.mock.callCount(), 0);
   globalThis.careerLiftDb = db;
   checkResponse(await f.send(), 204);
+  assert.equal(scheduled.mock.callCount(), 1);
 });
 
-async function requestFixture(t) {
-  const f = await verifyRouteFixture(t, requestPost);
+function mockMail(t) {
   Object.assign(process.env, {
     SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "465", SMTP_SECURE: "true",
     SMTP_USER: email(2), SMTP_FROM: email(2), SMTP_APP_PASSWORD: "testonlyfakepass",
   });
   const sendMail = t.mock.fn(async () => ({}));
   t.mock.method(nodemailer, "createTransport", () => ({ sendMail }));
-  return { ...f, sendMail, login: { email: email(1), purpose: "LOGIN" } };
+  return sendMail;
+}
+
+async function requestFixture(t) {
+  const f = await verifyRouteFixture(t, requestPost);
+  return { ...f, login: { email: email(1), purpose: "LOGIN" } };
 }
 
 test("request-code validates JSON, identity and configuration before issuance", async t => {
@@ -949,4 +968,79 @@ test("application client preserves auth instants across the Kolkata date boundar
   assert.equal(row.lastActiveAt.getTime(), verified);
   assert.equal(row.admittedAt[0].getTime(), issued);
   assert.equal((await f.read()).issuedAt.getTime(), issued);
+});
+
+test("new signup commits and returns the cookie before one welcome email", async t => {
+  const f = await verifyRouteFixture(t);
+  const response = await f.send();
+  checkResponse(response, 204);
+  checkAttributes(response, true);
+  assert.ok(await f.user());
+  assert.equal(await f.sessionCount(), 1);
+  assert.equal(scheduled.mock.callCount(), 1);
+  assert.equal(f.sendMail.mock.callCount(), 0);
+
+  const [finish] = scheduled.mock.calls[0].arguments;
+  await finish();
+  assert.equal(f.sendMail.mock.callCount(), 1);
+  const [message] = f.sendMail.mock.calls[0].arguments;
+  assert.ok(message.to === email(1));
+  const content = message.subject + message.text;
+  assert.ok(content.includes("Welcome to CareerLift"));
+  const token = response.cookies.get(productionName).value;
+  for (const privateValue of [token, f.input.code, f.input.challengeId, email(1), process.env.SMTP_APP_PASSWORD]) {
+    assert.ok(!content.includes(privateValue));
+  }
+
+  checkResponse(await f.send(), 401);
+  assert.equal(scheduled.mock.callCount(), 1);
+});
+
+test("login and duplicate signup never schedule a welcome email", async t => {
+  const f = await verifyRouteFixture(t);
+  await db.user.create({ data: { email: email(1), name: "existing" } });
+  checkResponse(await f.send(), 401);
+  f.at(60_000);
+  const { ip: peer, ...login } = await f.begin(false);
+  checkResponse(await f.send(login, { "X-CareerLift-Client-IP": peer }), 204);
+  assert.equal(scheduled.mock.callCount(), 0);
+  assert.equal(f.sendMail.mock.callCount(), 0);
+});
+
+test("incorrect and expired signup codes never schedule a welcome email", async t => {
+  const f = await verifyRouteFixture(t);
+  const wrong = String((Number(f.input.code) + 1) % 1_000_000).padStart(6, "0");
+  checkResponse(await f.send({ ...f.input, code: wrong }), 401);
+  f.at(300_000);
+  checkResponse(await f.send(), 401);
+  assert.equal(scheduled.mock.callCount(), 0);
+  assert.equal(f.sendMail.mock.callCount(), 0);
+});
+
+test("welcome SMTP failure is sanitized, never retried and leaves the session valid", async t => {
+  const f = await verifyRouteFixture(t);
+  const warning = t.mock.method(console, "warn", () => {});
+  f.sendMail.mock.mockImplementation(async () => { throw new Error("Private SMTP diagnostic"); });
+  const response = await f.send();
+  checkResponse(response, 204);
+  assert.equal(f.sendMail.mock.callCount(), 0);
+  const [finish] = scheduled.mock.calls[0].arguments;
+  await finish();
+  assert.equal(f.sendMail.mock.callCount(), 1);
+  assert.equal(scheduled.mock.callCount(), 1);
+  assert.equal(warning.mock.callCount(), 1);
+  assert.ok(warning.mock.calls[0].arguments.join("") === "Welcome email could not be sent.");
+  const token = response.cookies.get(productionName).value;
+  assert.deepEqual(await validateSession(db, token), { userId: (await f.user()).id });
+});
+
+test("post-response registration failure cannot change the signup response", async t => {
+  const f = await verifyRouteFixture(t);
+  t.mock.method(console, "warn", () => {});
+  scheduled.mock.mockImplementationOnce(() => { throw new Error("Scheduler unavailable"); });
+  const response = await f.send();
+  checkResponse(response, 204);
+  assert.equal(f.sendMail.mock.callCount(), 0);
+  const token = response.cookies.get(productionName).value;
+  assert.deepEqual(await validateSession(db, token), { userId: (await f.user()).id });
 });

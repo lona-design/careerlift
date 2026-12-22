@@ -43,6 +43,12 @@ Keep raw codes transient for delivery and checking. Never persist raw codes or t
 3. On mismatch, increment the attempt count, clear the digest on failure five and commit the failure state. Returning an error to the browser must not roll back the counters.
 4. On a match, clear the digest, resolve the user and insert the session in that same transaction. Only issue the cookie after commit. If session creation fails, roll back the success. A simultaneous verifier waits, then sees the consumed or replaced challenge and cannot create a second session. Keep SMTP outside the transaction.
 
+### Welcome email after signup
+
+After a new signup commits and the session cookie is set, the verification route registers one [Next.js after callback](https://nextjs.org/docs/app/api-reference/functions/after) for the verified address. Login, duplicate signup, failed verification and replay do not schedule mail. The message contains no account details or credentials.
+
+Delivery is best effort. The callback runs in the server process with the existing SMTP timeouts. Shutdown, execution limits or SMTP failures can prevent sending. There is no queue or automatic retry. SMTP acceptance cannot confirm inbox delivery. Failures leave the account and session intact.
+
 ## Open decisions and private configuration
 
 - **One-time local recovery, 22 December 2026.** The owner approved restoring the local database configuration and replacing the missing `AUTH_CODE_HMAC_KEY`, `AUTH_RATE_LIMIT_HMAC_KEY` and `AUTH_PROXY_KEY`. Independent replacements were generated privately. Outstanding codes from the previous key are invalid, and prior rate-limit identities cannot be reused. The broader rotation policy remains unresolved.

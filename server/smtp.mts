@@ -78,3 +78,23 @@ export async function sendLoginCode(email: string, code: string): Promise<void> 
     throw new Error("Login email could not be sent.");
   }
 }
+
+export async function sendWelcomeEmail(email: string): Promise<void> {
+  const recipient = mailbox.safeParse(normalizeEmail(email));
+  if (!recipient.success) throw new Error("Invalid welcome email recipient.");
+  try {
+    const { transport, from } = gmail();
+    await transport.sendMail({
+      from,
+      to: recipient.data,
+      subject: "Welcome to CareerLift",
+      text: [
+        "Welcome to CareerLift!",
+        "A good first CV can start with a class project, an internship or volunteer work.",
+        "Think of one project you’re proud of. What did you do, and what changed as a result?",
+      ].join("\n\n"),
+    });
+  } catch {
+    throw new Error("Welcome email could not be sent.");
+  }
+}

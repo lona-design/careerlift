@@ -92,5 +92,11 @@ export async function verifyEmailCode(db: PrismaClient, input: Verification) {
   }
   if (result.status === "invalid") return result;
   // The transaction has committed. Only the server cookie handler needs this token.
-  return { status: result.status, issuedAt: result.issuedAt, token: result.takeToken() };
+  return {
+    status: result.status,
+    issuedAt: result.issuedAt,
+    token: result.takeToken(),
+    // SIGNUP reaches this point only when createManyAndReturn inserted a user.
+    welcomeEmail: purpose === "SIGNUP" ? email : null,
+  };
 }
