@@ -14,6 +14,8 @@ if (!["postgres:", "postgresql:"].includes(url.protocol) || url.search ||
   throw new Error("Expected local CareerLift database");
 }
 process.env.DATABASE_URL = connection;
+process.env.OPENROUTER_API_KEY = "synthetic-key";
+globalThis.fetch = async () => { throw new Error("Unexpected network attempt"); };
 
 const hooks = registerHooks({
   resolve(specifier, context, next) {
@@ -25,8 +27,9 @@ const { database } = await import("../server/db.mts");
 const { generateSessionToken, digestSessionToken } = await import("../server/auth.mts");
 const {
   createConversation, listConversations, readMessages, appendUserMessage, appendAssistantMessage,
-  deleteConversation, clearConversationHistory, readConversationContext,
+  deleteConversation, clearConversationHistory, readConversationContext, sendMessage,
 } = await import("../server/chat.mts");
+const { submitMessage } = await import("../server/dashboard-chat.mts");
 hooks.deregister();
 const db = database();
 after(() => db.$disconnect());
@@ -260,3 +263,200 @@ for (const scope of ["conversation", "history"]) {
     assert.equal(count, write.status === "fulfilled" ? 1 : 0);
   });
 }
+
+function reply(finish = "stop", content = "Mock answer") {
+  return Response.json({
+    model: "liquid/lfm-3-1.7b:free", provider: "Liquid",
+    choices: [{
+      finish_reason: finish,
+      message: { role: "assistant", content, reasoning: "private trace" },
+    }],
+  });
+}
+
+test("complete exchanges use nine prior turns, preserve repeated text and store only visible text", async t => {
+  const { token } = await account(t);
+  const { id } = await createConversation(token);
+  const prior = [];
+  for (let i = 0; i < 11; i++) {
+    const write = i % 2 ? appendAssistantMessage : appendUserMessage;
+    prior.push(await write(token, { conversationId: id, content: String(i) }));
+  }
+  const transport = t.mock.method(globalThis, "fetch", async () => reply());
+  const input = { conversationId: id, content: "10" };
+  const requestId = randomUUID();
+  const result = await sendMessage(token, input, requestId);
+  const { messages } = JSON.parse(transport.mock.calls[0].arguments[1].body);
+  assert.equal(messages[0].role, "system");
+  assert.ok(messages[0].content === readFileSync("docs/prompts/recruiter-system-prompt.txt", "utf8"));
+  assert.deepEqual(messages.slice(1), [
+    ...prior.slice(-9).map(({ role, content }) => ({ role, content })),
+    { role: "user", content: input.content },
+  ]);
+  const rows = await readMessages(token, id);
+  assert.equal(rows.length, 13);
+  assert.equal(rows[11].id, requestId);
+  assert.equal(rows[11].position, 12);
+  assert.equal(rows[11].role, "user");
+  assert.equal(rows[11].content, input.content);
+  assert.deepEqual(rows[12], result);
+  assert.equal(result.position, 13);
+  assert.equal(result.role, "assistant");
+  assert.equal(result.content, "Mock answer");
+  assert.ok(!JSON.stringify(result).includes("private trace"));
+  await assert.rejects(sendMessage(token, input, requestId), /Duplicate/);
+  const other = await createConversation(token);
+  await assert.rejects(sendMessage(token, draft(other.id), requestId), /Duplicate/);
+  assert.equal(transport.mock.callCount(), 1);
+});
+
+test("invalid input, missing authentication, foreign and deleted chats never call the provider", async t => {
+  const { token } = await account(t);
+  const other = await account(t);
+  const { id } = await createConversation(token);
+  const transport = t.mock.method(globalThis, "fetch", async () => reply());
+  const send = session => sendMessage(session, draft(id), randomUUID());
+  await assert.rejects(send(undefined), /Authentication required/);
+  const expired = await other.signIn();
+  const past = new Date(Date.now() - 31 * 60_000);
+  await db.session.update({
+    where: { tokenDigest: digestSessionToken(expired) },
+    data: { issuedAt: past, lastActiveAt: past },
+  });
+  await assert.rejects(send(expired), /Authentication required/);
+  await assert.rejects(send(other.token), /Conversation unavailable/);
+  await assert.rejects(sendMessage(token, draft(id), "bad"), /Invalid message/);
+  for (const extra of [{ content: " " }, { role: "assistant" }, { ownerId: other.id }]) {
+    await assert.rejects(sendMessage(token, { ...draft(id), ...extra }, randomUUID()), /Invalid message/);
+  }
+  await deleteConversation(token, single(id));
+  await assert.rejects(send(token), /Conversation unavailable/);
+  assert.equal(transport.mock.callCount(), 0);
+});
+
+test("provider errors, truncation and empty answers never commit a partial exchange", async t => {
+  const { token } = await account(t);
+  const { id } = await createConversation(token);
+  const responses = [new Response("private", { status: 429 }), reply("length"), reply("stop", "")];
+  const transport = t.mock.method(globalThis, "fetch", async () => responses.shift());
+  for (let i = 0; i < 3; i++) {
+    await assert.rejects(sendMessage(token, draft(id), randomUUID()), {
+      message: "Couldn’t complete the answer.",
+    });
+  }
+  assert.equal(transport.mock.callCount(), 3);
+  assert.deepEqual(await readMessages(token, id), []);
+});
+
+test("independent sessions cannot submit one UUID twice during generation", async t => {
+  const { token, signIn } = await account(t);
+  const other = await signIn();
+  const { id } = await createConversation(token);
+  const key = randomUUID();
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const transport = t.mock.method(globalThis, "fetch", async () => {
+    started.resolve();
+    await resume.promise;
+    return reply();
+  });
+  const first = sendMessage(token, draft(id), key);
+  await Promise.race([first, started.promise]);
+  try {
+    await assert.rejects(sendMessage(other, draft(id), key.toUpperCase()), /Duplicate/);
+  } finally {
+    resume.resolve();
+    await first;
+  }
+  assert.equal(transport.mock.callCount(), 1);
+  assert.equal((await readMessages(token, id)).length, 2);
+});
+
+test("different submissions on the same snapshot commit only the first completed pair", async t => {
+  const { token, signIn } = await account(t);
+  const other = await signIn();
+  const { id } = await createConversation(token);
+  const winner = randomUUID();
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) {
+      await sendMessage(other, draft(id), winner);
+      return reply("stop", "Late response");
+    }
+    return reply();
+  });
+  await assert.rejects(sendMessage(token, draft(id), randomUUID()), /Conversation changed/);
+  const rows = await readMessages(token, id);
+  assert.equal(calls, 2);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].id, winner);
+  assert.equal(rows[1].content, "Mock answer");
+});
+
+for (const change of ["delete", "clear", "logout", "append"]) {
+  test(change + " can commit during generation and blocks the late answer", async t => {
+    const { token } = await account(t);
+    const { id } = await createConversation(token);
+    const transport = t.mock.method(globalThis, "fetch", async () => {
+      if (change === "delete") await deleteConversation(token, single(id));
+      if (change === "clear") await clearConversationHistory(token, history);
+      if (change === "logout") await db.session.delete({ where: { tokenDigest: digestSessionToken(token) } });
+      if (change === "append") await appendUserMessage(token, draft(id));
+      return reply();
+    });
+    const error = {
+      delete: /Conversation unavailable/, clear: /Conversation unavailable/,
+      logout: /Authentication required/, append: /changed/,
+    };
+    await assert.rejects(sendMessage(token, draft(id), randomUUID()), error[change]);
+    assert.equal(transport.mock.callCount(), 1);
+    const count = await db.message.count({ where: { conversationId: id } });
+    assert.equal(count, change === "append" ? 1 : 0);
+  });
+}
+
+test("Dashboard gates generation and reconciles only identical owned retries", async t => {
+  const original = process.env;
+  process.env = { ...original, NODE_ENV: "development", CAREERLIFT_DEV_CHAT: "" };
+  t.after(() => { process.env = original; });
+  const { token, signIn } = await account(t);
+  const other = await account(t);
+  const { id } = await createConversation(token);
+  const input = { ...draft(id), requestId: randomUUID() };
+  let calls = 0;
+  const transport = t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) return new Response(null, { status: 503 });
+    return reply();
+  });
+  assert.equal(await submitMessage(token, input), false);
+  process.env.CAREERLIFT_DEV_CHAT = "enabled";
+  process.env.NODE_ENV = "production";
+  assert.equal(await submitMessage(token, input), false);
+  process.env.NODE_ENV = "development";
+  for (const extra of [{ ownerId: other.id }, { role: "assistant" }, { content: " " }]) {
+    assert.equal(await submitMessage(token, { ...input, ...extra }), false);
+  }
+  const expired = await signIn();
+  const past = new Date(Date.now() - 31 * 60_000);
+  await db.session.update({
+    where: { tokenDigest: digestSessionToken(expired) }, data: { issuedAt: past, lastActiveAt: past },
+  });
+  for (const invalid of [undefined, expired, other.token]) {
+    assert.equal(await submitMessage(invalid, input), false);
+  }
+  assert.equal(transport.mock.callCount(), 0);
+  assert.equal(await submitMessage(token, input), false);
+  assert.deepEqual(await readMessages(token, id), []);
+  // Simulate loss of the successful retry's acknowledgement.
+  await submitMessage(token, input);
+  assert.equal(await submitMessage(token, input), true);
+  assert.equal(await submitMessage(token, { ...input, content: "edited" }), false);
+  const second = await createConversation(token);
+  assert.equal(await submitMessage(token, { ...input, conversationId: second.id }), false);
+  assert.equal(await submitMessage(other.token, input), false);
+  assert.equal((await readMessages(token, id)).length, 2);
+  assert.deepEqual(await readMessages(token, second.id), []);
+  await deleteConversation(token, single(id));
+  assert.equal(await submitMessage(token, input), false);
+  assert.equal(transport.mock.callCount(), 2);
+});

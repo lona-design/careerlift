@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { removeChat } from "./actions";
+import { NewChat } from "./composer";
 import styles from "./dashboard.module.css";
 
 type Props = { items?: { id: string; label: string }[]; active?: string };
@@ -22,6 +23,7 @@ export default function History({ items, active }: Props) {
       </button>
       <div id="history" className={styles.history}>
         <h2>Chat history</h2>
+        <NewChat />
         {!items ? <p>History unavailable.</p> : !items.length && <p>No saved chats yet.</p>}
         {items?.map(({ id, label }) => (
           <a key={id} href={`/dashboard?chat=${id}`} aria-current={active === id ? "page" : undefined}>

@@ -52,7 +52,7 @@ Editing static content or styling that does not affect AI behaviour.
 - [ ] Owner-written prompts and routing choices are present.
 - [ ] Relevant open decisions are resolved.
 - [x] A direct diagnostic verified free-tier access to `gemini-3.5-flash-lite` (HTTP 200 with text).
-- [ ] Verify live adapter integration and any additional model separately within the $0.00 budget.
+- [ ] Verify the Gemini adapter and any additional model separately within the $0.00 budget.
 - [ ] Classification, timeout and fallback checks pass.
 - [ ] Streaming and truthful usage recording work.
 - [ ] Daily limits, reset and concurrent-request checks pass.
@@ -66,7 +66,7 @@ Make the classifier return banana in a controlled test. Verify that the configur
 - The owner approved `@google/genai`, pinned to `3.12.0`. Adapter tests used a mocked transport. Live adapter integration remains unverified.
 - `gemini-3.8-flash` remains disabled and unverified after two HTTP 503 responses.
 - The owner approved replacing DeepSeek with another free model. Instructor acceptance of the substitution remains pending.
-- The owner reported a complete $0.00 Liquid diagnostic with 689 output tokens including 680 reasoning tokens. The adapter has mocked coverage only. Broader coaching quality remains unverified.
+- The owner reported a complete $0.00 Liquid diagnostic with 689 output tokens including 680 reasoning tokens. A separate owner-reported live adapter check succeeded at $0.00 with 520 output tokens including 512 reasoning tokens. Automated orchestration tests use mocks. Broader coaching quality remains unverified.
 - Keep D17 price caps at zero, preserve privacy settings and disable retries and fallbacks. Never log or save reasoning content. Review provider retention before sending personal data.
 - Owner-executed full suite: `node --env-file=.env --test --test-concurrency=1 tests/*.test.mjs` passed 109 tests with zero failures, cancellations or skips.
 

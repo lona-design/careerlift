@@ -1,9 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.mts";
 import { withValidatedSession } from "./auth-session.mts";
-import { database } from "./db.mts";
+import { connectionOptions, database } from "./db.mts";
+import { requestAnswer } from "./ai-context.mts";
+import { openrouter } from "./openrouter.mts";
 
 const conversationFields = { id: true, createdAt: true };
 const messageFields = { id: true, position: true, role: true, content: true, createdAt: true };
@@ -68,8 +71,19 @@ export function readMessages(token: unknown, conversationId: string) {
 
 // Fetch history before appending the current request, which occupies slot ten.
 export function readConversationContext(token: unknown, conversationId: string) {
+  return contextSnapshot(token, conversationId);
+}
+
+function contextSnapshot(token: unknown, conversationId: string, requestId?: string) {
   return authorized(token, async (tx, ownerId) => {
     await lockActiveChat(tx, ownerId, conversationId);
+    if (requestId) {
+      const duplicate = await tx.message.findFirst({
+        where: { id: requestId, conversation: { ownerId, deletedAt: null } },
+        select: { id: true },
+      });
+      if (duplicate) throw new ChatError("Duplicate message.");
+    }
     const latest = await tx.message.findMany({
       where: { conversationId },
       orderBy: { position: "desc" },
@@ -148,4 +162,62 @@ export function appendUserMessage(token: unknown, input: Draft, id: string = ran
 // Only server-generated replies may use this path. Never dispatch on a client role.
 export function appendAssistantMessage(token: unknown, input: Draft, id: string = randomUUID()) {
   return append(token, input, "assistant", id);
+}
+
+// The caller reserves one UUID for a submission and reuses it on resubmission.
+// A dedicated connection owns only a session advisory lock for that UUID.
+// No transaction, session row or conversation row stays locked across fetch.
+export async function sendMessage(token: unknown, input: unknown, requestId: unknown) {
+  const parsed = draft.safeParse(input);
+  const key = z.uuid().safeParse(requestId);
+  if (!parsed.success || !key.success) throw new ChatError("Invalid message.");
+  const { conversationId, content } = parsed.data;
+  const id = key.data.toLowerCase();
+  await authorized(token, (tx, ownerId) => lockActiveChat(tx, ownerId, conversationId));
+
+  const guard = new Client(connectionOptions());
+  let disconnected = false;
+  guard.on("error", () => { disconnected = true; });
+  try {
+    await guard.connect();
+    const lock = await guard.query<{ acquired: boolean }>(
+      "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired", ["chat:" + id],
+    );
+    if (!lock.rows[0].acquired) throw new ChatError("Duplicate message.");
+    // Check after acquiring the guard in case an earlier attempt just committed.
+    const history = await contextSnapshot(token, conversationId, id);
+    const tail = history.at(-1)?.id;
+
+    const current = { id, role: "user" as const, content };
+    const answer = await requestAnswer(openrouter, { history, current }).catch(() => {
+      throw new ChatError("Couldn’t complete the answer.");
+    });
+    if (disconnected) throw new ChatError("Chat storage unavailable.");
+
+    // Only the adapter's complete visible answer crosses the persistence boundary.
+    return await authorized(token, async (tx, ownerId) => {
+      await lockActiveChat(tx, ownerId, conversationId);
+      const last = await tx.message.findFirst({
+        where: { conversationId },
+        orderBy: { position: "desc" },
+        select: { id: true, position: true },
+      });
+      if (last?.id !== tail) throw new ChatError("Conversation changed. Reload the chat.");
+      const position = (last?.position ?? 0) + 1;
+      await tx.message.create({
+        data: { ...current, conversationId, position },
+        select: { id: true },
+      });
+      return tx.message.create({
+        data: { conversationId, position: position + 1, role: "assistant", content: answer.text },
+        select: messageFields,
+      });
+    });
+  } catch (error) {
+    if (error instanceof ChatError) throw error;
+    throw new ChatError("Chat storage unavailable.");
+  } finally {
+    // Closing the unpooled connection releases the guard even on failure.
+    await guard.end().catch(() => {});
+  }
 }

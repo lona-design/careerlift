@@ -163,3 +163,14 @@
 .deletion dialog p { margin-bottom: .75rem; }
 .deletion button:last-of-type { background: #111; color: white; }
 .deletion button:last-of-type:hover { background: #333; }
+.sidebar .create {
+  position: static;
+  width: 100%;
+  border: 1px solid;
+  margin: .5rem 0;
+  font: var(--label-large);
+}
+.composer textarea:focus-visible { outline: .15rem solid #111; outline-offset: .25rem; }
+.actions button:last-child:enabled { background: #111; }
+.actions button:last-child:enabled:hover { background: #333; }
+.composer [role="alert"] { margin-top: 1rem; }

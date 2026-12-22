@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { readSessionCookie } from "../../server/auth-cookie.mts";
 import { validateSession } from "../../server/auth-session.mts";
 import { database } from "../../server/db.mts";
+import { sendingEnabled } from "../../server/dashboard-chat.mts";
+import Composer from "./composer";
 import Logout from "./logout";
 import Brand from "../brand";
 import { Suspense } from "react";
@@ -99,16 +101,7 @@ async function Workspace({ token, selected }: { token: string; selected?: string
               <p>Turn your projects and skills into a first CV, polish a draft or write a cover letter for a job you want.</p>
             </>
           )}
-          <div className={styles.composer}>
-            <label htmlFor="message">Message</label>
-            <textarea
-              id="message"
-              rows={3}
-              disabled
-              aria-describedby="preview"
-              placeholder="What would you like help with?"
-            />
-            <div className={styles.actions}>
+          <Composer key={active?.id} id={messages ? active?.id : undefined} enabled={sendingEnabled()}>
               <button disabled aria-describedby="preview">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M20 12 11 21A6 6 0 0 1 2.5 12.5L13 2a4 4 0 0 1 5.7 5.7L8.5 18a2 2 0 0 1-2.8-2.8L15 6"/>
@@ -121,17 +114,7 @@ async function Workspace({ token, selected }: { token: string; selected?: string
                   <path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/>
                 </svg>
               </button>
-              <button disabled aria-describedby="preview">
-                Send
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 21V3m-7 7 7-7 7 7"/>
-                </svg>
-              </button>
-            </div>
-          </div>
-          <p id="preview" className={styles.notice}>
-            Sending messages, AI replies, CV uploads and voice input aren’t available yet.
-          </p>
+          </Composer>
         </main>
       </div>
   );

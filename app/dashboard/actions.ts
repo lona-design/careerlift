@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { clearSessionCookie, readSessionCookie } from "../../server/auth-cookie.mts";
 import { revokeSession } from "../../server/auth-logout.mts";
 import { trustedOrigin } from "../../server/auth-http.mts";
-import { deleteConversation } from "../../server/chat.mts";
+import { submitMessage } from "../../server/dashboard-chat.mts";
+import { createConversation, deleteConversation } from "../../server/chat.mts";
 
 export async function logout() {
   const store = await cookies();
@@ -26,4 +27,22 @@ export async function removeChat(confirmation: unknown) {
   } catch {
     return false;
   }
+}
+
+async function chatToken() {
+  const origin = trustedOrigin();
+  if (!origin || (await headers()).get("origin") !== origin) return null;
+  return readSessionCookie({ cookies: await cookies() });
+}
+
+export async function startChat() {
+  const token = await chatToken();
+  if (!token) return null;
+  const chat = await createConversation(token).catch(() => null);
+  return chat?.id ?? null;
+}
+
+export async function postMessage(input: unknown) {
+  const token = await chatToken();
+  return token ? submitMessage(token, input) : false;
 }

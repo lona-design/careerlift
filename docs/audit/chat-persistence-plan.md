@@ -20,7 +20,7 @@ Under [PRD v0.3](../careerlift-prd-v0.3.md), the [AI answers skill](../../.agent
 ## Implementation status
 
 1. **Schema applied by the owner.** The two D15 tables and ordering index were verified before database tests.
-2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. The Dashboard lists active chats, opens ordered messages and supports confirmed single deletion through a Server Action. Clear-all controls, sending and paired AI exchanges remain deferred.
+2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. The Dashboard lists active chats, opens ordered messages and supports confirmed single deletion through a Server Action. The server now saves successful text exchanges through `sendMessage`. Dashboard sending uses the D18 Server Action. Clear-all controls remain deferred.
 3. **Usage storage after Q09.** Review the agreed attribution scheme before adding any dependent columns or migration. Test round trips with mocked metadata. Defer streaming recovery and physical deletion to their respective decisions.
 
 | Approved model (D15) | Fields and safeguards |
@@ -37,12 +37,14 @@ The migration used the schema at the latest authentication migration commit `ef2
 - After commit, active lists exclude marked chats. Reads, context retrieval and both append paths reject them. An append that obtains the lock first can finish before deletion. Its message then becomes inaccessible along with earlier messages. Rows remain stored. Q06 still governs physical erasure, retention, backups and automatic cleanup.
 - `readConversationContext` returns up to nine prior messages in chronological order before the current request is appended. Future generation must use this protected read and recheck access when saving.
 
-### Server access and proposed exchange ordering
+### Server access and exchange ordering
+
+The caller supplies a stable UUID separately from the strict conversation ID and content payload. Reuse the UUID for the same submission. A dedicated PostgreSQL connection holds a session advisory lock for this UUID until completion. No transaction or row lock spans the provider call. The user message uses this UUID as its primary key. A duplicate or stale submission cannot commit another pair. This arrangement requires a direct or session-pooled database connection.
 
 - Validate the session on every operation and derive the owner ID exclusively from it. Validate inputs with Zod. Reject client-supplied identity, role, ordering and provider metadata. Fail closed on invalid sessions or database errors.
 - Scope every query, including direct message lookups and context reads, to the active conversation and session owner. Give missing, foreign and deleted IDs the same unavailable result. Exclude private content from logs and shared caches.
 - Assign a stable current-message UUID before context construction. Read the latest nine preceding messages by descending position, then reverse them. Pass chronological history and the current request to `requestAnswer`. Preserve distinct IDs for repeated text. Never persist the system prompt as a chat turn.
-- Check ownership before generation. Hold no database lock during the mock call. Before saving, revalidate the session and lock the active owner-scoped conversation in a short transaction. Check the last position against the context snapshot. Reject stale writes. Allocate consecutive positions and insert the completed pair atomically. A repeated ID must never duplicate a turn.
+- Check ownership before generation. Release the session and conversation row locks before calling the D17 adapter. Before saving, revalidate the session and lock the active owner-scoped conversation in a short transaction. Check the last position against the context snapshot. Reject stale writes. Allocate consecutive positions and insert the completed pair atomically. A repeated ID must never duplicate a turn.
 
 ### Proposed metadata handling after Q09
 
@@ -51,6 +53,12 @@ Preserve the actual classifier label when supplied. Keep `requestedModel` distin
 ## Verification scope
 
 [Database tests](../../tests/chat.test.mjs) cover isolated users, session rejection, stable ordering, role injection, duplicate IDs, concurrent appends and verified fixture cleanup. D16 tests cover scoped confirmation, owner isolation, retained rows, repeated operations, blocked context reads and both deletion scopes racing independent writers.
+
+**Automated orchestration checks** use synthetic database fixtures and mocked OpenRouter transport. They cover completed pairs, stale or repeated submissions, rejected sessions, provider failure and deletion during generation. The [owner-reported live Liquid adapter result](../careerlift-prd-v0.3.md) is separate from these tests.
+
+**D18, owner-approved Q05 submission recovery.** Keep a failed draft in the current composer, show an error and allow editing or manual retry. An unchanged retry reuses the UUID. After a lost response the server checks for a matching committed exchange before acknowledging a duplicate. Refresh from owned history on success. Navigation discards unsent local drafts.
+
+Sending defaults off. Only the server in development with `CAREERLIFT_DEV_CHAT=enabled` accepts submissions. Keep live generation disabled pending provider privacy and daily-limit decisions. Test with mocked generation only.
 
 ### Broader checks for later batches
 
@@ -64,5 +72,5 @@ Preserve the actual classifier label when supplied. Keep `requestedModel` distin
 
 - **Q02–Q03.** Model choices, routing, first drafts, classifier settings, default and backup choices.
 - **Q04 and Q09.** Allowance treatment of preprocessing, clarifications and refusals, and token attribution across messages, classifier calls and failed attempts.
-- **Q05.** Interrupted streams, recovery, fallback and failed-message persistence.
+- **Streaming.** Interrupted streams and fallback recovery remain unresolved.
 - **Q06.** Physical deletion, media, log and backup retention and cleanup. No retention period or provider erasure guarantee is assumed.
