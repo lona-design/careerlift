@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { chatAllowance } from "../../server/chat.mts";
 import { hasContactDetails } from "../../shared/synthetic.mts";
-import { postMessage, startChat } from "./actions";
+import { startChat } from "./actions";
 import styles from "./dashboard.module.css";
 
 export function NewChat() {
@@ -15,7 +15,10 @@ export function NewChat() {
     setPending(true);
     setFailed(false);
     const id = await startChat().catch(() => null);
-    if (id) return window.location.assign("/dashboard?chat=" + id);
+    if (id) {
+      window.dispatchEvent(new Event("careerlift:leave"));
+      return window.location.assign("/dashboard?chat=" + id);
+    }
     setFailed(true);
     setPending(false);
   }
@@ -28,6 +31,37 @@ export function NewChat() {
       {failed && <p role="alert">Couldn’t create a chat. Check your session and try again.</p>}
     </>
   );
+}
+
+async function receive(input: unknown, signal: AbortSignal, preview: (text: string) => void) {
+  const response = await fetch("/api/chat/stream", {
+    method: "POST", signal, cache: "no-store", redirect: "error",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  });
+  if (!response.ok || !response.body) return null;
+  const reader = response.body.pipeThrough(new TextDecoderStream("utf-8", { fatal: true })).getReader();
+  let buffer = "";
+  try {
+    while (!signal.aborted) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (signal.aborted || typeof event.text !== "string") return null;
+        if (event.status === "committed" && typeof event.id === "string" && event.text.trim()) {
+          return { id: event.id as string, text: event.text as string };
+        }
+        if (event.status !== "incomplete") return null;
+        preview(event.text);
+      }
+    }
+    return null;
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 type Props = {
@@ -48,7 +82,9 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
   const [failed, setFailed] = useState(false);
   const request = useRef<{ id: string; text: string } | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const busy = useRef(false);
+  const active = useRef<AbortController | null>(null);
+  const [partial, setPartial] = useState("");
+  const [saved, setSaved] = useState<{ id: string; text: string; previous: string | null }>();
   const disabled = !enabled || !id || !reviewed || pending;
   const contact = hasContactDetails(text);
   // An unchanged retry can recover a committed pair even after the final slot was used.
@@ -56,7 +92,32 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
     (allowance.available > 0 || failed);
 
   useEffect(() => {
-    const refresh = () => router.refresh();
+    const leave = () => {
+      if (!active.current) return;
+      active.current.abort();
+      active.current = null;
+      setPending(false);
+      setPartial("");
+      setFailed(true);
+    };
+    const navigate = (event: MouseEvent) => {
+      if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.target instanceof Element && event.target.closest("a[href]")) leave();
+    };
+    window.addEventListener("click", navigate);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("careerlift:leave", leave);
+    return () => {
+      window.removeEventListener("click", navigate);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("careerlift:leave", leave);
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    const refresh = () => { if (!active.current) router.refresh(); };
     window.addEventListener("focus", refresh);
     const timer = allowance && window.setTimeout(refresh, allowance.refreshIn + 100);
     return () => {
@@ -70,15 +131,24 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
   }, [failed]);
 
   async function submit() {
-    if (!canSend || busy.current) return;
+    if (!canSend || active.current) return;
     if (request.current?.text !== text) request.current = { id: crypto.randomUUID(), text };
-    busy.current = true;
+    const controller = new AbortController();
+    active.current = controller;
+    setPartial("");
+    setSaved(undefined);
     setPending(true);
     setFailed(false);
-    const ok = await postMessage({
+    const result = await receive({
       conversationId: id, requestId: request.current.id, content: text, acknowledged, reviewedThrough,
-    }).catch(() => false);
-    if (ok) {
+    }, controller.signal, chunk => {
+      if (active.current === controller) setPartial(value => value + chunk);
+    }).catch(() => null);
+    if (active.current !== controller) return;
+    active.current = null;
+    if (result) {
+      setPartial("");
+      setSaved({ ...result, previous: lastId });
       setReviewedThrough(undefined);
       request.current = null;
       setText("");
@@ -86,12 +156,19 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
       setFailed(true);
     }
     router.refresh();
-    busy.current = false;
     setPending(false);
   }
 
   return (
     <>
+      {partial && <div className={styles.answer}>
+        <strong>CareerLift · Incomplete answer</strong>
+        <p>{partial}</p>
+      </div>}
+      {saved && saved.previous === lastId && saved.id !== lastId && <div className={styles.answer}>
+        <strong>CareerLift</strong>
+        <p>{saved.text}</p>
+      </div>}
       <div className={styles.composer}>
         <div className={styles.safety}>
           <strong>Development chat · Synthetic data only</strong>
@@ -124,6 +201,7 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
           aria-describedby="preview allowance" placeholder="Use a fictional example"
           onChange={event => {
             setText(event.target.value);
+            setPartial("");
             setFailed(false);
           }}
         />
@@ -137,8 +215,8 @@ export default function Composer({ id, enabled, reviewed, lastId, allowance, chi
             </svg>
           </button>
         </div>
-        <div role="status">{pending && "Sending message…"}</div>
-        {failed && <p role="alert">Couldn’t confirm delivery. Check your session, edit or retry.</p>}
+        <div role="status">{pending ? "Receiving an incomplete answer…" : saved && "Answer saved."}</div>
+        {failed && <p role="alert">Couldn’t confirm completion. Any preview is incomplete. Review your draft and retry.</p>}
       </div>
     </>
   );

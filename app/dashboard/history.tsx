@@ -41,6 +41,7 @@ export function DeleteChat({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);
 
   async function confirmDeletion() {
+    window.dispatchEvent(new Event("careerlift:leave"));
     setPending(true);
     setFailed(false);
     const ok = await removeChat({

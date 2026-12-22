@@ -42,7 +42,11 @@ export async function authInput<T>(request: Request, schema: z.ZodType<T>) {
   if (request.headers.get("origin") !== origin) return 403;
   const ip = clientIP(request.headers);
   if (!ip) return 503;
+  const result = await boundedJson(request, schema, maxBytes);
+  return typeof result === "number" ? result : { ...result, ip };
+}
 
+export async function boundedJson<T>(request: Request, schema: z.ZodType<T>, maxBytes: number) {
   const type = request.headers.get("content-type") ?? "";
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(type)) return 415;
   if (Number(request.headers.get("content-length")) > maxBytes) return 413;
@@ -64,7 +68,7 @@ export async function authInput<T>(request: Request, schema: z.ZodType<T>) {
     }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size));
     const result = schema.safeParse(JSON.parse(text));
-    return result.success ? { data: result.data, ip } : 400;
+    return result.success ? { data: result.data } : 400;
   } catch {
     return 400;
   } finally {

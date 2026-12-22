@@ -20,7 +20,7 @@ Under [PRD v0.3](../careerlift-prd-v0.3.md), the [AI answers skill](../../.agent
 ## Implementation status
 
 1. **Schema applied by the owner.** The two D15 tables and ordering index were verified before database tests.
-2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. The Dashboard lists active chats, opens ordered messages and supports confirmed single deletion through a Server Action. The server now saves successful text exchanges through `sendMessage`. Dashboard sending uses the D18 Server Action. Clear-all controls remain deferred.
+2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. The Dashboard lists active chats, opens ordered messages and supports confirmed single deletion through a Server Action. Dashboard sending uses the D20 streaming route. Clear-all controls remain deferred.
 3. **D19 migration applied by the owner.** A read-only check confirmed the completed migration, both tables, both slot and request uniqueness indexes and four attempt check constraints.
 
 | Approved model (D15) | Fields and safeguards |
@@ -91,7 +91,7 @@ The Dashboard shows a database snapshot on load, return to the tab, submission a
 
 **Response quality.** The owner reported literal `**`, a needless correction of the valid spelling “organise”, an explanation claiming an article had been removed when it had not, and alternatives implying planning or coordination beyond the supplied facts. These are model-compliance failures. Removing formatting markers would leave factual errors intact.
 
-**Application check.** The [Dashboard prompt regression](../../tests/dashboard-prompt.test.mjs) exercises the Server Action through the OpenRouter adapter with in-memory storage and mocked HTTP. It checks the first request and a follow-up against the [saved recruiter prompt](../prompts/recruiter-system-prompt.txt). The prompt is the first and only system message, with unchanged text. The Dashboard displays visible answer text directly. This verifies request construction, without establishing live model quality or how the provider processed the earlier requests.
+**Application check.** The [Dashboard prompt regression](../../tests/dashboard-prompt.test.mjs) exercises the streaming route through the OpenRouter adapter with in-memory storage and mocked HTTP. It checks the first request and a follow-up against the [saved recruiter prompt](../prompts/recruiter-system-prompt.txt). The prompt is the first and only system message, with unchanged text. This verifies request construction, without establishing live model quality or how the provider processed the earlier requests.
 
 **Owner-approved, AI-assisted prompt revision.** The owner approved the following AI-assisted addition. It was appended to the saved recruiter prompt with all existing instructions preserved.
 
@@ -109,7 +109,9 @@ The server adapter requires both a stop finish and the final stream marker. See 
 
 The server-only `streamMessage` service shares D18–D19 admission and accounting. Each visible fragment is provisional and can contain partial Markdown delimiters. Only a committed result may replace the preview with the full formatted text. A matching retry can recover the saved answer even at the daily limit. A cancellation after database commit cannot undo that exchange.
 
-The Dashboard still uses non-streaming generation. Future integration must forward disconnects to the abort signal, label partial text incomplete, replace it on commit, refresh history and allowance, and preserve the editable draft and unchanged request ID on failure.
+The Dashboard uses [POST /api/chat/stream](../../app/api/chat/stream/route.ts) with a 64 KiB JSON body limit, session and origin checks and private, non-cacheable newline-delimited JSON. It labels previews incomplete until commitment, then replaces them with the formatted answer and refreshes history and allowance. Navigation and confirmed deletion cancel pending generation. Failed drafts remain editable with D18 manual retry.
+
+An isolated 320px Chrome check through the local development proxy used mocked provider streams and synthetic accounts. It covered keyboard use, interruption, retry, lost-response recovery, conversation switching and deletion. Live streaming remains unverified.
 
 ### Broader checks for later batches
 

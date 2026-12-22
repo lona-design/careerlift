@@ -4,7 +4,7 @@ import { developmentChat, readMessages, sendMessage } from "./chat.mts";
 
 export { developmentChat };
 
-const submission = z.strictObject({
+export const submission = z.strictObject({
   acknowledged: z.literal(true),
   reviewedThrough: z.uuid().nullable(),
   requestId: z.uuid().toLowerCase(),

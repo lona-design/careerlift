@@ -30,7 +30,9 @@ const syntheticDraft = draft.extend({
 type Turn = { id: string; role: string; content: string };
 
 // Only this worker's acknowledged, committed exchanges can become outgoing history.
-const reviewed = new Map<string, string>();
+// The development route and page have separate module instances in the same worker.
+const worker = globalThis as typeof globalThis & { careerLiftReviewed?: Map<string, string> };
+const reviewed = worker.careerLiftReviewed ??= new Map<string, string>();
 function fingerprint(messages: Turn[]) {
   const context = messages.slice(-9).map(({ id, role, content }) => [id, role, content]);
   return createHash("sha256").update(JSON.stringify(context)).digest("hex");

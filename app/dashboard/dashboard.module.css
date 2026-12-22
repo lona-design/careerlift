@@ -148,6 +148,8 @@
 .history a:hover { background: #eee; }
 .history a[aria-current] { background: #111; color: white; }
 .messages { padding: 0; text-align: left; list-style: none; }
+.answer { margin-top: 1rem; text-align: left; }
+.answer p { max-width: none; margin-top: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .messages li { padding: 1rem 0; border-bottom: 1px solid #ccc; }
 .messages li p {
   margin: .5rem 0;
