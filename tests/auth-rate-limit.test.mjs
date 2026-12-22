@@ -35,6 +35,8 @@ const { NextRequest, NextResponse } = await import("next/server.js");
 const { readSessionCookie, setSessionCookie } = await import("../server/auth-cookie.mts");
 const { POST } = await import("../app/api/auth/logout/route.ts");
 const { POST: verifyPost } = await import("../app/api/auth/verify/route.ts");
+const { POST: requestPost } = await import("../app/api/auth/request-code/route.ts");
+const { default: nodemailer } = await import("nodemailer");
 hooks.deregister();
 
 const request = "REQUEST_CODE";
@@ -687,14 +689,18 @@ test("failed session deletion returns 503 without clearing the cookie and allows
   assert.equal(await f.sessionCount(), 0);
 });
 
-async function verifyRouteFixture(t) {
+async function verifyRouteFixture(t, handler = verifyPost) {
   routeFixture(t);
   const f = await verificationFixture(t);
   const key = randomBytes(32).toString("hex");
   process.env.AUTH_PROXY_KEY = key;
-  const { ip: peer, ...input } = await f.begin();
+  const verifying = handler === verifyPost;
+  const path = verifying ? "/api/auth/verify" : "/api/auth/request-code";
+  const { ip: peer, ...input } = verifying ? await f.begin() : {
+    ip: ip(1), email: " " + email(1).toUpperCase() + " ", purpose: "SIGNUP", name: " Test ",
+  };
   function send(body = input, headers = {}) {
-    return verifyPost(new Request(productionOrigin + "/api/auth/verify", {
+    return handler(new Request(productionOrigin + path, {
       method: "POST",
       headers: {
         Origin: productionOrigin,
@@ -815,3 +821,98 @@ test("verify suppresses database errors and rolls back before cookie issuance", 
   globalThis.careerLiftDb = db;
   checkResponse(await f.send(), 204);
 });
+
+async function requestFixture(t) {
+  const f = await verifyRouteFixture(t, requestPost);
+  Object.assign(process.env, {
+    SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "465", SMTP_SECURE: "true",
+    SMTP_USER: email(2), SMTP_FROM: email(2), SMTP_APP_PASSWORD: "testonlyfakepass",
+  });
+  const sendMail = t.mock.fn(async () => ({}));
+  t.mock.method(nodemailer, "createTransport", () => ({ sendMail }));
+  return { ...f, sendMail, login: { email: email(1), purpose: "LOGIN" } };
+}
+
+test("request-code validates JSON, identity and configuration before issuance", async t => {
+  const f = await requestFixture(t);
+  for (const patch of [{ name: " " }, { name: undefined }, { email: "bad" }, { purpose: "OTHER" }]) {
+    checkResponse(await f.send({ ...f.input, ...patch }), 400);
+  }
+  checkResponse(await f.send("{"), 400);
+  checkResponse(await f.send(" ".repeat(4097)), 413);
+  checkResponse(await f.send(undefined, { Origin: localOrigin }), 403);
+  checkResponse(await f.send(undefined, { "X-CareerLift-Proxy-Key": "" }), 503);
+  delete process.env.SMTP_APP_PASSWORD;
+  checkResponse(await f.send(), 503);
+  assert.equal(await f.read(), null);
+  assert.deepEqual(await f.counts(request), { EMAIL: 0, IP: 0 });
+  assert.equal(f.sendMail.mock.callCount(), 0);
+});
+
+test("request-code hands off a committed code and shares cooldown and rolling limits", async t => {
+  const f = await requestFixture(t);
+  let committed = false;
+  f.sendMail.mock.mockImplementation(async mail => {
+    const row = await f.read();
+    const [code] = mail.text.match(/\b\d{6}\b/);
+    committed = mail.to === email(1) && matchesCode(row, code, row.codeDigest);
+  });
+  const response = await f.send();
+  assert.ok(committed);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.has("set-cookie"), false);
+  const row = await f.read();
+  assert.equal(row.pendingName, "test");
+  const data = await response.json();
+  assert.deepEqual(Object.keys(data).sort(), ["challengeId", "expiresAt", "resendAt"]);
+  assert.equal(data.challengeId, row.challengeId);
+  assert.equal(Date.parse(data.expiresAt), start + 300_000);
+  assert.equal(Date.parse(data.resendAt), start + 60_000);
+  const early = await f.send(f.login);
+  checkResponse(early, 429);
+  assert.equal(early.headers.get("retry-after"), "60");
+  f.at(60_000);
+  assert.equal((await f.send(f.login)).status, 200);
+  f.at(120_000);
+  assert.equal((await f.send()).status, 200);
+  const limited = await f.send();
+  checkResponse(limited, 429);
+  assert.equal(limited.headers.get("retry-after"), "780");
+  assert.equal(f.sendMail.mock.callCount(), 3);
+});
+
+test("unknown login and duplicate signup keep their purpose and return identical fields", async t => {
+  const f = await requestFixture(t);
+  const login = await f.send(f.login);
+  assert.equal((await f.read()).purpose, "LOGIN");
+  await db.user.create({ data: { email: email(1), name: "existing" } });
+  f.at(60_000);
+  const signup = await f.send();
+  assert.equal((await f.read()).purpose, "SIGNUP");
+  assert.equal(login.status, 200);
+  assert.equal(signup.status, 200);
+  assert.deepEqual(Object.keys(await login.json()), Object.keys(await signup.json()));
+  assert.equal((await f.user()).name, "existing");
+});
+
+for (const replace of [false, true]) {
+  test("SMTP failure preserves counters and protects replacement=" + replace, async t => {
+    const f = await requestFixture(t);
+    f.sendMail.mock.mockImplementation(async () => {
+      if (replace) {
+        f.at(60_000);
+        await f.issue();
+      }
+      throw new Error("Synthetic SMTP timeout");
+    });
+    checkResponse(await f.send(), 503);
+    assert.equal(f.sendMail.mock.callCount(), 1);
+    const row = await f.read();
+    if (replace) assert.ok(matchesCode(row, f.codes[0], row.codeDigest));
+    else assert.ok(row.codeDigest === null);
+    const n = replace ? 2 : 1;
+    assert.deepEqual(await f.counts(request), { EMAIL: n, IP: n });
+    checkResponse(await f.send(), 429);
+  });
+}

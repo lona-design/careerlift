@@ -55,6 +55,15 @@ export async function issueEmailCode(
   });
   if (!result.allowed) return result;
   const { handoff, ...metadata } = result;
-  await handoff();
+  try {
+    await handoff();
+  } catch {
+    // SMTP can fail after a resend. Preserve the cooldown and any newer code.
+    await db.emailCodeChallenge.updateMany({
+      where: { email, challengeId: metadata.challengeId },
+      data: { codeDigest: null },
+    });
+    throw new Error("Code handoff failed.");
+  }
   return metadata;
 }

@@ -4,7 +4,7 @@ D13 approved on 21 December 2026 · ₹0 additional spending · Schema batch onl
 
 ## Task 1 validation update
 
-The owner approved adding Zod as an exact dependency. Zod 4.6.7 now validates the verification JSON and the logout session cookie. Logout needs no body. This covers F03's Zod requirement for both existing routes. Future authentication routes also require Zod.
+The owner approved adding Zod as an exact dependency. Zod 4.6.7 now validates request-code and verification JSON and the logout session cookie. Logout needs no body. This covers F03's Zod requirement for all three existing routes. Future authentication routes also require Zod.
 For local development, run `npm run dev` and open `http://127.0.0.1:3000`. The loopback proxy authenticates the socket IP for auth requests to Next.js on 127.0.0.1 port 3001. Ctrl+C stops both. Local browser clients share the loopback IP limit.
 Keep an independent random 32-byte hex `AUTH_PROXY_KEY` in ignored `.env`. Use the browser origin above for `APP_ORIGIN` or leave it unset in development. Production still requires its own trusted proxy and HTTPS origin. This setup does not connect the Auth form or send codes.
 
@@ -49,7 +49,7 @@ Keep raw codes transient for delivery and checking. Never persist raw codes or t
 - **A04 follow-up.** Retention, cleanup and secret rotation remain pending. No scheduled purge, cascading account deletion or key rotation policy is part of this schema. Proposed cleanup clears pending names and digests as soon as invalid, retains issuance time through the cooldown, prunes rate events after 15 minutes and removes expired sessions. Decide cleanup frequency, inactive account retention and key rotation. Expiry must work even if cleanup is delayed.
 - **Q06 privacy.** Log and backup retention, physical deletion timing and provider mail retention remain unresolved. Clarify what stays in Gmail’s sent mail. Avoid promising immediate erasure from backups or inboxes.
 - **SMTP dependency approval.** The owner approved exact pins for Nodemailer 10.6.10 at runtime and @types/nodemailer 8.0.2 for development. The runtime includes TypeScript declarations.
-- **Gmail check.** Keep the six SMTP settings from `.env.example` in ignored `.env`. Use plain addresses and a Google app password. `npm run smtp:check` verifies TLS on port 465 and authenticates without sending mail. Verification succeeded locally. Delivery remains untested. The server-only sender is not connected to a route.
+- **Gmail check.** Keep the six SMTP settings from `.env.example` in ignored `.env`. Use plain addresses and a Google app password. `npm run smtp:check` verifies TLS on port 465 and authenticates without sending mail. Verification succeeded locally. Delivery remains untested. POST `/api/auth/request-code` calls the sender after commit. On failure it clears only the matching digest and preserves both counters and the cooldown. No automatic retry is made.
 - **Other server settings.** Reuse `DATABASE_URL`. Proposed secret names are `AUTH_CODE_HMAC_KEY` and `AUTH_RATE_LIMIT_HMAC_KEY`. Keep values private in the ignored environment file, with names and placeholders only in the example. Never share values in chat. No paid mail service or new infrastructure.
 - **Q11.** All four classroom ARIA requirements remain pending. Phase 2 remains in progress.
 

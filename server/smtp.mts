@@ -16,6 +16,10 @@ const config = z.object({
 
 class ConfigurationError extends Error {}
 
+export function smtpConfigured() {
+  return config.safeParse(process.env).success;
+}
+
 function gmail() {
   const result = config.safeParse(process.env);
   if (!result.success) throw new ConfigurationError();
