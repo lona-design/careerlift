@@ -1,12 +1,8 @@
 import "server-only";
 import { z } from "zod";
-import { readMessages, sendMessage } from "./chat.mts";
+import { developmentChat, readMessages, sendMessage } from "./chat.mts";
 
-export const developmentChat = {
-  enabled() {
-    return process.env.NODE_ENV === "development" && process.env.CAREERLIFT_DEV_CHAT === "enabled";
-  },
-};
+export { developmentChat };
 
 const submission = z.strictObject({
   acknowledged: z.literal(true),

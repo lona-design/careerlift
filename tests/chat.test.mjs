@@ -28,7 +28,7 @@ const { generateSessionToken, digestSessionToken } = await import("../server/aut
 const {
   allowanceClock, createConversation, listConversations, readMessages, appendUserMessage, appendAssistantMessage,
   deleteConversation, clearConversationHistory, readConversationContext, chatAllowance,
-  sendMessage: sendAcknowledged,
+  sendMessage: sendAcknowledged, streamMessage,
 } = await import("../server/chat.mts");
 const { submitMessage, developmentChat } = await import("../server/dashboard-chat.mts");
 const sendMessage = (token, input, key) =>
@@ -620,3 +620,174 @@ test("a retry can reclaim an abandoned slot without a late result charging it", 
   assert.deepEqual(rows.map(row => [row.state, row.slot]), [["EXPIRED", null], ["COMMITTED", 1]]);
   assert.equal((await readMessages(token, id))[1].content, "Mock answer");
 });
+
+const reported = {
+  prompt_tokens: 11, completion_tokens: 8, completion_tokens_details: { reasoning_tokens: 3 }, cost: 0,
+};
+function event(content, finish_reason = null, usage) {
+  const delta = { content, reasoning: "hidden fixture" };
+  const data = { model: "liquid/lfm-3-1.7b:free", provider: "Liquid", choices: [{ delta, finish_reason }], usage };
+  return "data: " + JSON.stringify(data) + "\n\n";
+}
+const complete = event("", "stop", reported) + "data: [DONE]\n\n";
+const incomplete = { status: "incomplete" };
+
+async function streaming(t, source) {
+  const { token, signIn } = await account(t);
+  const { id } = await createConversation(token);
+  const input = { ...draft(id), acknowledged: true, reviewedThrough: null };
+  const key = randomUUID();
+  const abort = new AbortController();
+  const gate = t.mock.method(developmentChat, "enabled", () => true);
+  const transport = t.mock.method(globalThis, "fetch", async () => new Response(source));
+  const parts = [];
+  function run(emit = part => parts.push(part), session = token, changes = {}) {
+    return streamMessage(session, { ...input, ...changes }, key, { emit, signal: abort.signal });
+  }
+  return { token, signIn, id, key, abort, gate, transport, run, parts };
+}
+
+test("stream previews before commit, formats across deltas and recovers a lost final response", async t => {
+  const source = event("*") + event("*Helped") + event("*") + event("* organise.") + complete;
+  const { token, signIn, key, id, transport, run, parts } = await streaming(t, source);
+  const other = await signIn();
+  const clock = allowanceClock.now;
+  const beforeCommit = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  let reads = 0;
+  t.mock.method(allowanceClock, "now", async tx => {
+    if (++reads === 2) {
+      beforeCommit.resolve();
+      await resume.promise;
+    }
+    return clock(tx);
+  });
+  let resolved = false;
+  const response = run().then(value => {
+    resolved = true;
+    return value;
+  });
+  try {
+    await Promise.race([response, beforeCommit.promise]);
+    assert.equal(resolved, false);
+    assert.deepEqual(parts, ["*", "*Helped", "*", "* organise."].map(text => ({ ...incomplete, text })));
+    assert.equal(await db.message.count({ where: { conversationId: id } }), 0);
+    const pending = await db.generationAttempt.findFirstOrThrow({ where: { requestId: key } });
+    assert.equal(pending.state, "RESERVED");
+  } finally {
+    resume.resolve();
+  }
+  const result = await response;
+  const saved = await readMessages(token, id);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].content, "Helped organise.");
+  assert.deepEqual(result, { status: "committed", id: saved[1].id, text: saved[1].content });
+  assert.equal(JSON.parse(transport.mock.calls[0].arguments[1].body).stream, true);
+  assert.deepEqual(await run(undefined, other), result);
+  assert.deepEqual(await run(undefined, other, { content: "Different draft" }), incomplete);
+  assert.equal(transport.mock.callCount(), 1);
+  assert.equal(parts.length, 4);
+  assert.equal((await chatAllowance(token)).used, 1);
+  await deleteConversation(token, single(id));
+  assert.deepEqual(await run(), incomplete);
+});
+
+test("stream admission enforces the gate, ownership, acknowledgement and in-flight deduplication", async t => {
+  const { token, id, signIn, gate, run, transport } = await streaming(t, event("draft") + complete);
+  const other = await account(t);
+  gate.mock.mockImplementationOnce(() => false);
+  assert.deepEqual(await run(), incomplete);
+  assert.deepEqual(await run(undefined, other.token), incomplete);
+  assert.deepEqual(await run(undefined, null), incomplete);
+  assert.deepEqual(await run(undefined, token, { acknowledged: false }), incomplete);
+  const old = await createConversation(token);
+  const last = await appendUserMessage(token, draft(old.id));
+  assert.deepEqual(await run(undefined, token, { conversationId: old.id, reviewedThrough: last.id }), incomplete);
+  assert.equal(transport.mock.callCount(), 0);
+  const second = await signIn();
+  const result = await run(async () => {
+    // Independent transactions can finish while the provider is still streaming.
+    assert.deepEqual(await readMessages(token, id), []);
+    assert.deepEqual(await run(undefined, second), incomplete);
+  });
+  assert.equal(result.status, "committed");
+  assert.equal(transport.mock.callCount(), 1);
+});
+
+test("stream recovery at the daily limit cannot generate a fourth answer", async t => {
+  const now = new Date();
+  t.mock.method(allowanceClock, "now", async () => now);
+  const { run, token, transport } = await streaming(t, event("answer") + complete);
+  const first = await run();
+  assert.equal(first.status, "committed");
+  for (let i = 0; i < 3; i++) {
+    const { id } = await createConversation(token);
+    const input = { ...draft(id), acknowledged: true, reviewedThrough: null };
+    const result = await streamMessage(token, input, randomUUID(), {
+      emit() {}, signal: new AbortController().signal,
+    });
+    assert.equal(result.status, i < 2 ? "committed" : "incomplete");
+  }
+  assert.deepEqual(await run(), first);
+  assert.equal(transport.mock.callCount(), 3);
+  assert.equal((await chatAllowance(token)).used, 3);
+});
+
+test("stream interruption without usage permits manual retry with the same ID", async t => {
+  const { run, key, transport } = await streaming(t, event("complete") + complete);
+  transport.mock.mockImplementationOnce(async () => new Response(event("partial")));
+  assert.deepEqual(await run(), incomplete);
+  const failed = await db.generationAttempt.findFirstOrThrow({ where: { requestId: key } });
+  assert.deepEqual([failed.slot, failed.promptTokens, failed.completionTokens], [null, null, null]);
+  assert.equal(transport.mock.callCount(), 1);
+  assert.equal((await run()).status, "committed");
+  assert.equal(transport.mock.callCount(), 2);
+  assert.equal(await db.generationAttempt.count({ where: { requestId: key, state: "COMMITTED" } }), 1);
+});
+
+for (const scenario of [
+  "delete", "expiry", "disconnect", "cancel", "interruption", "rollback", "late cancel",
+  "delete after last fragment", "expiry after last fragment",
+]) {
+  test("incomplete stream preserves usage and releases the slot on " + scenario, async t => {
+    const source = scenario.endsWith("last fragment") ? event("draft") + complete :
+      event("draft", null, reported) + (scenario === "interruption" ? "" : event("more") + complete);
+    const { token, key, id, abort, run, transport, parts } = await streaming(t, source);
+    const clock = allowanceClock.now;
+    let reads = 0;
+    let inserted;
+    t.mock.method(allowanceClock, "now", async tx => {
+      if (++reads === 2 && ["rollback", "late cancel"].includes(scenario)) {
+        inserted = await tx.message.count({ where: { conversationId: id } });
+        if (scenario === "rollback") throw Error("private database error");
+        abort.abort();
+      }
+      return clock(tx);
+    });
+    const result = await run(async part => {
+      parts.push(part);
+      if (scenario.startsWith("delete")) await deleteConversation(token, single(id));
+      if (scenario.startsWith("expiry")) {
+        const past = new Date(Date.now() - 31 * 60_000);
+        await db.session.update({
+          where: { tokenDigest: digestSessionToken(token) }, data: { issuedAt: past, lastActiveAt: past },
+        });
+      }
+      if (scenario === "disconnect") throw Error("private consumer error");
+      if (scenario === "cancel") {
+        abort.abort();
+        await new Promise(() => {});
+      }
+    });
+    assert.deepEqual(result, incomplete);
+    assert.equal(transport.mock.callCount(), 1);
+    if (scenario.startsWith("delete")) assert.ok((await stored(id)).deletedAt);
+    if (["rollback", "late cancel"].includes(scenario)) assert.equal(inserted, 2);
+    else assert.deepEqual(parts, [{ ...incomplete, text: "draft" }]);
+    assert.equal(await db.message.count({ where: { conversationId: id } }), 0);
+    const row = await db.generationAttempt.findFirstOrThrow({ where: { requestId: key } });
+    assert.deepEqual([row.state, row.slot, row.promptTokens, row.completionTokens, row.thinkingTokens,
+      row.totalTokens], ["FAILED", null, 11, 8, 3, null]);
+    if (scenario === "interruption") assert.equal((await chatAllowance(token)).available, 3);
+  });
+}

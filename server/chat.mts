@@ -4,10 +4,17 @@ import { z } from "zod";
 import { hasContactDetails } from "../shared/synthetic.mts";
 import type { Prisma } from "../generated/prisma/client.mts";
 import { withValidatedSession } from "./auth-session.mts";
+import { digestSessionToken, isExpired, sessionExpiresAt } from "./auth.mts";
 import { database } from "./db.mts";
 import { requestAnswer } from "./ai-context.mts";
 import { plainAssistantText } from "./assistant-text.mts";
-import { openrouter, OpenRouterError, model } from "./openrouter.mts";
+import { openrouter, OpenRouterError, model, streamingOpenRouter, type Preview } from "./openrouter.mts";
+
+export const developmentChat = {
+  enabled() {
+    return process.env.NODE_ENV === "development" && process.env.CAREERLIFT_DEV_CHAT === "enabled";
+  },
+};
 
 const conversationFields = { id: true, createdAt: true };
 const messageFields = { id: true, position: true, role: true, content: true, createdAt: true };
@@ -94,14 +101,29 @@ export function readConversationContext(token: unknown, conversationId: string) 
 
 function contextSnapshot(
   token: unknown, conversationId: string, requestId?: string, reviewedThrough?: string | null,
+  recoverContent?: string,
 ) {
   return authorized(token, async (tx, ownerId) => {
     await lockActiveChat(tx, ownerId, conversationId);
     if (requestId) {
       const duplicate = await tx.message.findFirst({
         where: { id: requestId, conversation: { ownerId, deletedAt: null } },
-        select: { id: true },
+        select: { conversationId: true, role: true, content: true, position: true },
       });
+      // A lost response may leave the client acknowledging the pre-commit tail.
+      // Recover only an exact committed pair, before checking the new day's slots.
+      if (duplicate?.role === "user" && duplicate.conversationId === conversationId &&
+          duplicate.content === recoverContent) {
+        const committed = await tx.generationAttempt.findFirst({
+          where: { requestId, ownerId, state: "COMMITTED", request: { conversationId } },
+          select: { id: true },
+        });
+        const recovered = committed && await tx.message.findFirst({
+          where: { conversationId, position: duplicate.position + 1, role: "assistant" },
+          select: messageFields,
+        });
+        if (recovered) return { history: [], attempt: null, recovered };
+      }
       if (duplicate) throw new ChatError("Duplicate message.");
     }
     const latest = await tx.message.findMany({
@@ -280,21 +302,63 @@ async function finish(tx: Tx, id: string, result: Answer | OpenRouterError | und
   });
 }
 
-export async function sendMessage(token: unknown, input: unknown, requestId: unknown) {
+export function sendMessage(token: unknown, input: unknown, requestId: unknown) {
+  return exchange(token, input, requestId);
+}
+
+type Stream = { emit: Preview; signal: AbortSignal };
+
+// Only this resolved result can replace the provisional fragments with a final answer.
+export async function streamMessage(token: unknown, input: unknown, requestId: unknown, stream: Stream) {
+  const incomplete = { status: "incomplete" } as const;
+  if (!developmentChat.enabled() || stream.signal.aborted) return incomplete;
+  try {
+    const reply = await exchange(token, input, requestId, stream);
+    if (stream.signal.aborted) return incomplete;
+    return { status: "committed", id: reply.id, text: reply.content } as const;
+  } catch {
+    return incomplete;
+  }
+}
+
+// Check visibility with one non-locking read. No transaction spans a network read or write.
+async function previewAllowed(token: unknown, conversationId: string) {
+  if (typeof token !== "string") return false;
+  const session = await database().session.findFirst({
+    where: {
+      tokenDigest: digestSessionToken(token),
+      user: { conversations: { some: { id: conversationId, deletedAt: null } } },
+    },
+    select: { issuedAt: true, lastActiveAt: true },
+  });
+  return session && !isExpired(sessionExpiresAt(session.issuedAt, session.lastActiveAt), new Date());
+}
+
+async function exchange(token: unknown, input: unknown, requestId: unknown, stream?: Stream) {
   const parsed = syntheticDraft.safeParse(input);
   const key = z.uuid().safeParse(requestId);
   if (!parsed.success || !key.success) throw new ChatError("Invalid message.");
   const { conversationId, content } = parsed.data;
   if (hasContactDetails(content)) throw new ChatError("Remove contact details.");
   const id = key.data.toLowerCase();
-  const { history, attempt } = await contextSnapshot(token, conversationId, id, parsed.data.reviewedThrough);
+  const { history, attempt, recovered } = await contextSnapshot(
+    token, conversationId, id, parsed.data.reviewedThrough, stream ? content : undefined,
+  );
+  if (recovered) return recovered;
   if (!attempt) throw new ChatError("Reservation unavailable.");
   const tail = history.at(-1)?.id;
   const current = { id, role: "user" as const, content };
   let result: Answer | OpenRouterError | undefined;
   try {
-    const answer = await requestAnswer(openrouter, { history, current });
+    const provider = stream ? streamingOpenRouter(async (fragment, signal) => {
+      if (!await previewAllowed(token, conversationId)) throw new ChatError("Conversation unavailable.");
+      signal.throwIfAborted();
+      await stream.emit(fragment, signal);
+    }, stream.signal) : openrouter;
+    const answer = await requestAnswer(provider, { history, current });
     result = answer;
+    stream?.signal.throwIfAborted();
+    // Format the full answer once so delimiters can span multiple deltas.
     const visibleText = plainAssistantText(answer.text);
 
     // Only the adapter's complete visible answer crosses the persistence boundary.
@@ -316,6 +380,7 @@ export async function sendMessage(token: unknown, input: unknown, requestId: unk
         select: messageFields,
       });
       await finish(tx, attempt.id, answer, true);
+      stream?.signal.throwIfAborted();
       return reply;
     });
     reviewed.delete(conversationId);

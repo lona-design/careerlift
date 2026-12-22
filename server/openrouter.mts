@@ -93,7 +93,7 @@ function normalize(raw: unknown, status: number) {
   return { text, requestedModel: model, returnedModel, provider, usage };
 }
 
-type Preview = (fragment: { status: "incomplete"; text: string }) => void;
+export type Preview = (fragment: { status: "incomplete"; text: string }, signal: AbortSignal) => void | Promise<void>;
 type Provider = AnswerProvider<ReturnType<typeof normalize>>;
 
 // SSE lines may end in LF, CR or CRLF. Network boundaries have no framing meaning.
@@ -147,7 +147,17 @@ const chunk = z.object({
 async function readStream(response: Response, emit: Preview, signal: AbortSignal, timeout: AbortSignal) {
   const reader = response.body?.getReader();
   if (!reader) throw new OpenRouterError("incomplete");
-  const cancel = () => { void reader.cancel().catch(() => {}); };
+  const interrupted = Promise.withResolvers<void>();
+  const cancel = () => {
+    interrupted.resolve();
+    void reader.cancel().catch(() => {});
+  };
+  // Backpressure from a disconnected consumer must not outlive the provider timeout.
+  async function deliver(text: string) {
+    signal.throwIfAborted();
+    await Promise.race([emit({ status: "incomplete", text }, signal), interrupted.promise]);
+    signal.throwIfAborted();
+  }
   signal.addEventListener("abort", cancel, { once: true });
   let usage = usageOf(null);
   let returnedModel: typeof model | undefined;
@@ -164,7 +174,7 @@ async function readStream(response: Response, emit: Preview, signal: AbortSignal
         if (finish !== "stop") break;
         if (!returnedModel || !provider) throw fail("malformed");
         if (!text.trim()) throw fail("empty");
-        if (pending) emit({ status: "incomplete", text: pending });
+        if (pending) await deliver(pending);
         return { text: text.trim(), requestedModel: model, returnedModel, provider, usage };
       }
       // Preserve valid accounting even if the accompanying choice is malformed.
@@ -198,7 +208,7 @@ async function readStream(response: Response, emit: Preview, signal: AbortSignal
       text += content;
       const hold = pending.lastIndexOf("<");
       const end = hold >= 0 && hold > pending.lastIndexOf(">") ? hold : pending.length;
-      if (end) emit({ status: "incomplete", text: pending.slice(0, end) });
+      if (end) await deliver(pending.slice(0, end));
       pending = pending.slice(end);
     }
   } catch (error) {

@@ -105,7 +105,11 @@ The Dashboard shows a database snapshot on load, return to the tab, submission a
 
 The owner approved incomplete labels for partial answers, editable original drafts and manual retry only. Save only completed exchanges. Release failed reservations without a daily charge and retain reported usage with unknown fields null. Never automatically retry or fall back.
 
-The server adapter emits incomplete text fragments and requires both a stop finish and the final stream marker for success. See the [streaming guide](https://openrouter.ai/docs/api_reference/streaming) and [usage and finish fields](https://openrouter.ai/docs/api_reference/overview). The Dashboard still uses non-streaming generation. Future integration must connect the stream to D18–D19 accounting, display incomplete status and handle cancellation.
+The server adapter requires both a stop finish and the final stream marker. See the [streaming guide](https://openrouter.ai/docs/api_reference/streaming) and [usage and finish fields](https://openrouter.ai/docs/api_reference/overview).
+
+The server-only `streamMessage` service shares D18–D19 admission and accounting. Each visible fragment is provisional and can contain partial Markdown delimiters. Only a committed result may replace the preview with the full formatted text. A matching retry can recover the saved answer even at the daily limit. A cancellation after database commit cannot undo that exchange.
+
+The Dashboard still uses non-streaming generation. Future integration must forward disconnects to the abort signal, label partial text incomplete, replace it on commit, refresh history and allowance, and preserve the editable draft and unchanged request ID on failure.
 
 ### Broader checks for later batches
 
