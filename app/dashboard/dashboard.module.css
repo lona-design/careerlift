@@ -131,3 +131,35 @@
   .actions { gap: .25rem; }
   .actions button, .actions button:last-child { padding-inline: .5rem; }
 }
+.history a {
+  display: block;
+  margin: .5rem 0;
+  padding: .75rem;
+  overflow-wrap: anywhere;
+  font: var(--label-large);
+  text-decoration: none;
+  border-radius: .6rem;
+  transition: background-color 400ms;
+}
+.history a:hover { background: #eee; }
+.history a[aria-current] { background: #111; color: white; }
+.messages { padding: 0; text-align: left; list-style: none; }
+.messages li { padding: 1rem 0; border-bottom: 1px solid #ccc; }
+.messages li p {
+  margin: .5rem 0;
+  max-width: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.deletion button { border: 1px solid; margin: .5rem; font: var(--label-large); }
+.deletion dialog {
+  width: min(90%, 24rem);
+  border: 1px solid;
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.deletion dialog::backdrop { background: #0008; }
+.deletion h2 { margin: 0 0 .75rem; font: var(--title-large); }
+.deletion dialog p { margin-bottom: .75rem; }
+.deletion button:last-of-type { background: #111; color: white; }
+.deletion button:last-of-type:hover { background: #333; }

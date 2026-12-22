@@ -40,8 +40,8 @@ async function dashboard(t, databaseUrl, settings = {}) {
   }
   const address = output.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
   if (!address) throw new Error("Build the app before running Dashboard tests");
-  return async token => {
-    const response = await fetch(address + "/dashboard", {
+  return async (token, suffix = "") => {
+    const response = await fetch(address + "/dashboard" + suffix, {
       redirect: "manual",
       headers: token ? { Cookie: "__Host-careerlift_session=" + token } : {},
     });
@@ -199,4 +199,71 @@ test("running proxy shares the socket counter across Dashboard action and API", 
     assert.equal((await db.query('SELECT 1 FROM "Session" WHERE "userId"=$1', [id])).rowCount, 0);
     assert.equal((await db.query('SELECT 1 FROM "User" WHERE id=$1', [id])).rowCount, 0);
   }
+});
+
+test("private history, ordered messages and confirmed owner-only deletion", async t => {
+  const origin = "https://127.0.0.1:3000";
+  const visit = await dashboard(t, connectionString, { APP_ORIGIN: origin });
+  const db = new pg.Client({ connectionString });
+  await db.connect();
+  const owners = [randomUUID(), randomUUID()];
+  const chats = [randomUUID(), randomUUID()];
+  const token = randomBytes(32).toString("base64url");
+  const digest = createHash("sha256").update(token).digest();
+  t.after(async () => {
+    try {
+      for (const [table, field, ids] of [
+        ["Message", "conversationId", chats], ["Conversation", "id", chats],
+        ["Session", "userId", owners], ["User", "id", owners],
+      ]) {
+        const filter = `FROM "${table}" WHERE "${field}" = ANY($1::uuid[])`;
+        await db.query("DELETE " + filter, [ids]);
+        assert.equal((await db.query("SELECT 1 " + filter, [ids])).rowCount, 0);
+      }
+    } finally {
+      await db.end();
+    }
+  });
+  for (const [index, owner] of owners.entries()) {
+    await db.query('INSERT INTO "User" (id,email,name) VALUES ($1,$2,$3)',
+      [owner, owner + "@example.invalid", "test"]);
+    await db.query('INSERT INTO "Conversation" (id,"ownerId") VALUES ($1,$2)', [chats[index], owner]);
+    for (const position of [2, 1]) {
+      await db.query('INSERT INTO "Message" (id,"conversationId",position,role,content) VALUES ($1,$2,$3,$4,$5)',
+        [randomUUID(), chats[index], position, "user", "synthetic-" + index + "-" + position]);
+    }
+  }
+  await db.query('INSERT INTO "Session" ("userId","tokenDigest") VALUES ($1,$2)', [owners[0], digest]);
+  const [own, foreign] = chats;
+  const { response, html } = await visit(token, "?chat=" + own);
+  assert.match(response.headers.get("cache-control"), /private.*no-store/);
+  assert.ok(html.includes("?chat=" + own) && !html.includes(foreign));
+  assert.match(html, /synthetic-0-1.*synthetic-0-2/s);
+  const blocked = await visit(token, "?chat=" + foreign);
+  assert.ok(blocked.html.includes("Chat unavailable") && !blocked.html.includes("synthetic-1"));
+
+  const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8"));
+  const action = Object.keys(manifest.node).find(id => manifest.node[id].exportedName === "removeChat");
+  assert.ok(action);
+  async function remove(conversationId, confirmed) {
+    const result = await fetch(response.url, {
+      method: "POST",
+      headers: {
+        origin, "x-forwarded-host": new URL(origin).host, "next-action": action,
+        cookie: "__Host-careerlift_session=" + token,
+      },
+      body: JSON.stringify([{ scope: "conversation", conversationId, confirmed }]),
+    });
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get("cache-control"), /no-store/);
+    return result.text();
+  }
+  assert.match(await remove(own, false), /1:false/);
+  assert.match(await remove(foreign, true), /1:false/);
+  const active = 'SELECT id FROM "Conversation" WHERE id=ANY($1::uuid[]) AND "deletedAt" IS NULL';
+  assert.equal((await db.query(active, [chats])).rowCount, 2);
+  assert.match(await remove(own, true), /1:true/);
+  assert.deepEqual((await db.query(active, [chats])).rows, [{ id: foreign }]);
+  const closed = await visit(token, "?chat=" + own);
+  assert.ok(closed.html.includes("No saved chats yet.") && !closed.html.includes("synthetic-0"));
 });

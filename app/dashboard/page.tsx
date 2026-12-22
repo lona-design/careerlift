@@ -5,12 +5,14 @@ import { validateSession } from "../../server/auth-session.mts";
 import { database } from "../../server/db.mts";
 import Logout from "./logout";
 import Brand from "../brand";
-import History from "./history";
+import { Suspense } from "react";
+import { listConversations, readMessages } from "../../server/chat.mts";
+import History, { DeleteChat } from "./history";
 import styles from "./dashboard.module.css";
 
-const title = "Dashboard preview | CareerLift";
+const title = "Dashboard | CareerLift";
 const description =
-  "Preview the CareerLift dashboard layout for CV and cover-letter coaching, including the message composer and chat history sidebar.";
+  "Review saved conversations and manage your CareerLift chat history.";
 
 export const metadata = {
   title,
@@ -20,7 +22,9 @@ export const metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+type Query = Promise<{ chat?: string | string[] }>;
+
+export default async function DashboardPage({ searchParams }: { searchParams: Query }) {
   const token = readSessionCookie({ cookies: await cookies() });
   if (!token) redirect("/auth");
 
@@ -46,12 +50,55 @@ export default async function DashboardPage() {
           <Logout />
         </div>
       </header>
+      <Suspense fallback={<p role="status">Loading chat history…</p>}>
+        <Workspace token={token} selected={(await searchParams).chat} />
+      </Suspense>
+    </>
+  );
+}
+
+const date = new Intl.DateTimeFormat("en-IN", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
+});
+
+async function Workspace({ token, selected }: { token: string; selected?: string | string[] }) {
+  const chats = await listConversations(token).catch(() => null);
+  const items = chats?.map(({ id, createdAt }, index) => ({
+    id, label: `Chat ${chats.length - index} · ${date.format(createdAt)} IST`,
+  }));
+  const active = items?.find(item => item.id === selected);
+  const messages = active ? await readMessages(token, active.id).catch(() => null) : null;
+
+  return (
       <div className={styles.workspace}>
-        <History />
+        <History items={items} active={active?.id} />
         <main className={styles.chat}>
-          <small>For Indian fresh graduates</small>
-          <h1>Welcome to <em>CareerLift.</em></h1>
-          <p>Turn your projects and skills into a first CV, polish a draft or write a cover letter for a job you want.</p>
+          {!items || (selected !== undefined && !messages) ? (
+            <>
+              <h1>{items ? "Chat unavailable" : "Couldn’t load history"}</h1>
+              <p role="alert">Please <a href="/dashboard">reload your history</a> and try again.</p>
+            </>
+          ) : active && messages ? (
+            <>
+              <h1>{active.label}</h1>
+              <DeleteChat id={active.id} />
+              {!messages.length && <p>No messages yet.</p>}
+              <ol className={styles.messages} aria-label="Messages">
+                {messages.map(message => (
+                  <li key={message.id}>
+                    <strong>{message.role === "user" ? "You" : "CareerLift"}</strong>
+                    <p>{message.content}</p>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : (
+            <>
+              <small>For Indian fresh graduates</small>
+              <h1>Welcome to <em>CareerLift.</em></h1>
+              <p>Turn your projects and skills into a first CV, polish a draft or write a cover letter for a job you want.</p>
+            </>
+          )}
           <div className={styles.composer}>
             <label htmlFor="message">Message</label>
             <textarea
@@ -83,10 +130,9 @@ export default async function DashboardPage() {
             </div>
           </div>
           <p id="preview" className={styles.notice}>
-            <strong>Preview only.</strong> Chat, CV uploads, voice and saved history aren’t connected yet.
+            Sending messages, AI replies, CV uploads and voice input aren’t available yet.
           </p>
         </main>
       </div>
-    </>
   );
 }

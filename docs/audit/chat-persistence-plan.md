@@ -20,7 +20,7 @@ Under [PRD v0.3](../careerlift-prd-v0.3.md), the [AI answers skill](../../.agent
 ## Implementation status
 
 1. **Schema applied by the owner.** The two D15 tables and ordering index were verified before database tests.
-2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. Paired AI exchanges, routes and UI remain deferred.
+2. **Private server operations implemented.** The server creates and lists active conversations, reads messages and appends individual user or assistant messages through separate functions. D16 adds confirmed logical deletion and protected context reads. The Dashboard lists active chats, opens ordered messages and supports confirmed single deletion through a Server Action. Clear-all controls, sending and paired AI exchanges remain deferred.
 3. **Usage storage after Q09.** Review the agreed attribution scheme before adding any dependent columns or migration. Test round trips with mocked metadata. Defer streaming recovery and physical deletion to their respective decisions.
 
 | Approved model (D15) | Fields and safeguards |
